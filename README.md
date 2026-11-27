@@ -229,8 +229,8 @@ Emails and domains on the blocklist will not receive outreach. Uses the unsubscr
 ```
 salesblink blocklist list [--limit N] [--skip N] [--search Q] [--type email|domain]
 salesblink blocklist add [--emails A,B] [--domains A,B] | --from-json file.json
-salesblink blocklist remove [--emails A,B] | --from-json file.json
-salesblink blocklist delete --id ID
+salesblink blocklist remove [--emails A,B] | --from-json file.json [--preview]
+salesblink blocklist delete --id ID [--preview]
 salesblink blocklist delete-all --confirm
 salesblink blocklist check --email user@example.com
 ```

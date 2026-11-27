@@ -44,23 +44,35 @@ export function registerBlocklistCommand(program) {
 
   cmd.command("remove")
     .description("Remove emails/domains from the blocklist")
-    .usage("[--emails <a,b>] | --from-json <path>")
+    .usage("[--emails <a,b>] | --from-json <path> [--preview]")
     .option("--emails <emails>", "Comma-separated emails/domains", csvArr)
     .option("--from-json <path>", "Read request body from JSON file")
+    .option("--preview", "Dry run: list the entries that would be removed without removing them")
     .action(async (opts) => {
       const client = makeClient(program);
       const raw = opts.fromJson ? loadJson(opts.fromJson) : pick({ emails: opts.emails });
       const body = validateBody(raw, BlocklistRemoveBody);
+      if (opts.preview) {
+        const data = await client.request({ method: "POST", path: "/unsubscribe/remove/preview", body });
+        printData(validated(data, OkResponseSchema), resolveFormat(program));
+        return;
+      }
       const data = await client.request({ method: "POST", path: "/unsubscribe/remove", body });
       printData(validated(data, BlocklistMutateResponse), resolveFormat(program));
     });
 
   cmd.command("delete")
     .description("Delete a blocklist entry by ID")
-    .usage("--id <id>")
+    .usage("--id <id> [--preview]")
     .requiredOption("--id <id>", "Blocklist entry ID")
+    .option("--preview", "Dry run: show the entry that would be deleted without deleting it")
     .action(async (opts) => {
       const client = makeClient(program);
+      if (opts.preview) {
+        const data = await client.request({ path: `/unsubscribe/${encodeURIComponent(opts.id)}/delete-preview` });
+        printData(validated(data, OkResponseSchema), resolveFormat(program));
+        return;
+      }
       const data = await client.request({ method: "DELETE", path: `/unsubscribe/${opts.id}` });
       printData(validated(data, OkResponseSchema), resolveFormat(program));
     });
