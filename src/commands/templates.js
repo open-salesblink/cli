@@ -159,7 +159,8 @@ Note: --from-json accepts the full request body and overrides other flags. Attac
     .option("--force", "Archive even if sequences use this template")
     .addHelpText("after", `
 If sequences use this template, the API refuses to archive it (409 IN_USE) and lists
-those sequences. Nothing is changed. Re-run with --force to archive it anyway.
+those sequences. Nothing is changed. Archiving it anyway can break those sequences;
+re-run with --force only once that is confirmed.
 `)
     .action(async (opts) => {
       const client = makeClient(program);

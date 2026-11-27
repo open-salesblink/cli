@@ -146,7 +146,7 @@ export class SalesBlinkClient {
         if (response.status === 409) {
           try {
             if (JSON.parse(text)?.code === "IN_USE") {
-              hint = "\nThis is used by the sequences listed above. Re-run with --force to archive it anyway.";
+              hint = "\nArchiving it stops those sequence steps from working. Re-run with --force only if that is intended (agents: confirm with the user first).";
             }
           } catch {
             // not JSON: show the raw text only

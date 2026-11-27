@@ -111,7 +111,8 @@ To view the full API response, append --format json to your command.
     .option("--force", "Archive even if sequences use this list")
     .addHelpText("after", `
 If sequences use this list, the API refuses to archive it (409 IN_USE) and lists
-those sequences. Nothing is changed. Re-run with --force to archive it anyway.
+those sequences. Nothing is changed. Archiving it anyway can break those sequences;
+re-run with --force only once that is confirmed.
 `)
     .action(async (opts) => {
       const client = makeClient(program);
