@@ -47,6 +47,8 @@ const sequenceShared = {
   bouncePause: z.boolean().optional(),
   autoPause: z.boolean().optional(),
   autoTagReplies: z.boolean().optional(),
+  stopOnOutOfOffice: z.boolean().optional(),
+  outOfOfficeWaitDays: z.number().int().optional(),
   emailSendingHours: z.array(EmailSendingHoursSchema).optional(),
   sendToOnlyVerifiedEmail: z.boolean().optional(),
   validEmail: z.boolean().optional(),

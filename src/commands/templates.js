@@ -153,12 +153,17 @@ Note: --from-json accepts the full request body and overrides other flags. Attac
 
   cmd.command("archive")
     .description("Archive or unarchive a template")
-    .usage("--id <id> --archived <bool>")
+    .usage("--id <id> --archived <bool> [--force]")
     .requiredOption("--id <id>", "Template ID")
     .requiredOption("--archived <bool>", "true to archive, false to unarchive")
+    .option("--force", "Archive even if sequences use this template")
+    .addHelpText("after", `
+If sequences use this template, the API refuses to archive it (409 IN_USE) and lists
+those sequences. Nothing is changed. Re-run with --force to archive it anyway.
+`)
     .action(async (opts) => {
       const client = makeClient(program);
-      const body = validateBody({ archived: boolOpt(opts.archived) }, ArchiveBody);
+      const body = validateBody(pick({ archived: boolOpt(opts.archived), force: opts.force ? true : undefined }), ArchiveBody);
       const data = await client.request({ method: "PUT", path: `/templates/${opts.id}/archive`, body });
       printData(validated(data, OkResponseSchema), resolveFormat(program));
     });

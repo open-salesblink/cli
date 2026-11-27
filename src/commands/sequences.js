@@ -22,7 +22,7 @@ export function registerSequencesCommand(program) {
     .option("--limit <n>", "Page size", parseInt)
     .option("--skip <n>", "Offset", parseInt)
     .option("--search <q>", "Search query")
-    .option("--status <status>", "running | paused | completed | needs-attention")
+    .option("--status <status>", "running | paused (launched, then paused) | draft (never launched) | completed | needs-attention")
     .option("--folder <id>", "Filter by folder ID")
     .option("--send-all", "Include both archived and active sequences")
     .option("--sort-by <field>", "Sort field")
@@ -30,6 +30,7 @@ export function registerSequencesCommand(program) {
     .option("--owned-by <email>", "Filter by owner email")
     .addHelpText("after", `
 Note: boolean filters (starred/archived) are unreliable and not exposed. Supported filters: search, status, folder, sortBy, sortType, sendAll, owned-by.
+New sequences are drafts until launched: find them with --status draft, not paused.
 
 To view the full API response, append --format json to your command.
 `)
@@ -68,7 +69,7 @@ To view the full API response, append --format json to your command.
     .option("--paused <bool>", "Pause after creation (true/false). Default is true; pass false to schedule immediately")
     .option("--launch-timing-mode <mode>", "now | schedule")
     .option("--scheduled-at <date>", "ISO 8601 start date when launch-timing-mode=schedule (converted to a Unix timestamp)")
-    .option("--timezone <tz>", "IANA timezone (default: America/New_York)")
+    .option("--timezone <tz>", "IANA timezone (default: UTC)")
     .option("--delay-enabled <bool>", "Randomize send times between delay-from and delay-to (true/false)")
     .option("--delay-from <minutes>", "Minimum delay between emails", parseInt)
     .option("--delay-to <minutes>", "Maximum delay between emails", parseInt)
@@ -88,7 +89,7 @@ Common options:
   --paused <bool>            Pause after creation. Default is true; pass false to schedule immediately and show leads.
   --launch-timing-mode <mode> now | schedule
   --scheduled-at <date>      ISO 8601 start date when mode=schedule (converted to a Unix timestamp)
-  --timezone <tz>            IANA timezone (default: America/New_York)
+  --timezone <tz>            IANA timezone (default: UTC)
   --delay-enabled <bool>     Randomize send times (true/false)
   --delay-from <minutes>     Minimum delay between emails
   --delay-to <minutes>       Maximum delay between emails
@@ -98,6 +99,7 @@ Common options:
 
 Advanced options (use --from-json):
   starred, evergreen, bounceThreshold, bouncePause, autoPause, autoTagReplies,
+  stopOnOutOfOffice, outOfOfficeWaitDays (1-90, default 7),
   emailSendingHours, sendToOnlyVerifiedEmail, validEmail, riskyEmail, invalidEmail,
   checkEmailOpen, checkEmailClick, checkEmailReply, plainText, auto_reply, matchProvider,
   skip_esg, bcc

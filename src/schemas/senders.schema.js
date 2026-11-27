@@ -14,6 +14,15 @@ export const SenderUpdateBody = z
     spam_protection: z.number().optional(),
     read_emulation: z.number().optional(),
     warmup_keyword: z.string().optional(),
+    warmup_schedule: z
+      .object({
+        enabled: z.boolean(),
+        timezone: z.string().optional(),
+        days: z.array(z.unknown()).optional(),
+      })
+      .passthrough()
+      .nullable()
+      .optional(),
     sequence_auto_ramp_up_enabled: z.boolean().optional(),
     sequence_initial_daily_frequency: z.number().optional(),
     sequence_ramp_up_frequency: z.number().optional(),

@@ -99,12 +99,19 @@ export class SalesBlinkClient {
       }
 
 
-      if (response.status === 401 || response.status === 403) {
+      if (response.status === 401) {
         const text = await response.text().catch(() => "");
         throw new CliError(
           `Authentication failed (key ${maskApiKey(this.apiKey)}). Check your API key.${text ? " " + text : ""}`,
           EXIT_AUTH,
         );
+      }
+
+      // 403 is not always an auth problem: it also covers missing key scopes
+      // (INSUFFICIENT_SCOPE), plan limits and blocklisted reply/forward recipients.
+      if (response.status === 403) {
+        const text = await response.text().catch(() => "");
+        throw new CliError(`Forbidden (403): ${text || response.statusText}`, EXIT_AUTH);
       }
 
       if (response.status === 404) {

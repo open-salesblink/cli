@@ -141,7 +141,7 @@ salesblink lists list [--limit N] [--skip N] [--search Q] [--folder ID] [--integ
 salesblink lists get --id ID
 salesblink lists create --name NAME [--folder F] [--starred] [--verification] [--archive-invalid] [--archive-risky] | --from-json file.json
 salesblink lists update --id ID [--name NAME] [--starred true|false] [--verification true|false] [--archive-invalid true|false] [--archive-risky true|false] | --from-json file.json
-salesblink lists archive --id ID --archived true|false
+salesblink lists archive --id ID --archived true|false [--force]
 salesblink lists leads --id ID [--limit N] [--skip N] [--search Q] [--archived true|false] [--sort asc|desc] [--sequence ID] [--status STATUS]
 ```
 
@@ -158,7 +158,7 @@ salesblink leads archive --id ID --archived true|false
 ### sequences (campaigns)
 
 ```
-salesblink sequences list [--limit N] [--skip N] [--search Q] [--status running|paused|completed|needs-attention] [--folder ID] [--send-all] [--sort-by FIELD] [--sort-type asc|desc]
+salesblink sequences list [--limit N] [--skip N] [--search Q] [--status running|paused|draft|completed|needs-attention] [--folder ID] [--send-all] [--sort-by FIELD] [--sort-type asc|desc]
 salesblink sequences get --id ID
 salesblink sequences create --name N --senders IDS --list-id IDS --from-json steps.json [--paused false] [options]
 salesblink sequences update --id ID [--paused true|false] [--from-json update.json] [options]
@@ -183,7 +183,7 @@ salesblink templates list [--limit N] [--skip N] [--search Q] [--folder ID] [--t
 salesblink templates get --id ID
 salesblink templates create --name N --subject S --content HTML [--folder F] [--attachments PATH1,PATH2,PATH3] | --from-json t.json
 salesblink templates update --id ID [--from-json update.json] [--attachments PATH1,PATH2,PATH3] [--remove-attachments NAME1,NAME2]
-salesblink templates archive --id ID --archived true|false
+salesblink templates archive --id ID --archived true|false [--force]
 ```
 
 ### senders
