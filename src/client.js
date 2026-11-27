@@ -142,7 +142,17 @@ export class SalesBlinkClient {
 
       if (!response.ok) {
         const text = await response.text().catch(() => "");
-        throw new CliError(`API error ${response.status}: ${text || response.statusText}`, EXIT_ERROR);
+        let hint = "";
+        if (response.status === 409) {
+          try {
+            if (JSON.parse(text)?.code === "IN_USE") {
+              hint = "\nThis is used by the sequences listed above. Re-run with --force to archive it anyway.";
+            }
+          } catch {
+            // not JSON: show the raw text only
+          }
+        }
+        throw new CliError(`API error ${response.status}: ${text || response.statusText}${hint}`, EXIT_ERROR);
       }
 
       if (rawText) return await response.text();

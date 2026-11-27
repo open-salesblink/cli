@@ -111,3 +111,35 @@ test("non-JSON responses raise a descriptive error", async () => {
   await assert.rejects(() => client.request({ path: "/lists" }), /non-JSON response/);
   routeHandler = () => ({ status: 200, body: { success: true } });
 });
+
+test("403 shows the API message instead of blaming the API key", async () => {
+  routeHandler = () => ({ status: 403, body: { success: false, code: "INSUFFICIENT_SCOPE", message: "This API key lacks the lists.write scope" } });
+  const client = new SalesBlinkClient(API_KEY, baseUrl);
+  await assert.rejects(() => client.request({ path: "/lists" }), (err) => {
+    assert.ok(err instanceof CliError);
+    assert.equal(err.exitCode, EXIT_AUTH);
+    assert.match(err.message, /Forbidden \(403\)/);
+    assert.match(err.message, /INSUFFICIENT_SCOPE/);
+    assert.doesNotMatch(err.message, /Check your API key/);
+    return true;
+  });
+});
+
+test("409 IN_USE suggests --force", async () => {
+  routeHandler = () => ({ status: 409, body: { success: false, code: "IN_USE", message: "in use", sequences: [{ id: "s1", name: "Q4" }] } });
+  const client = new SalesBlinkClient(API_KEY, baseUrl);
+  await assert.rejects(() => client.request({ method: "PUT", path: "/lists/x/archive", body: { archived: true } }), (err) => {
+    assert.match(err.message, /API error 409/);
+    assert.match(err.message, /--force/);
+    return true;
+  });
+});
+
+test("other 409s do not suggest --force", async () => {
+  routeHandler = () => ({ status: 409, body: { success: false, message: "Another lead in this list already has this email" } });
+  const client = new SalesBlinkClient(API_KEY, baseUrl);
+  await assert.rejects(() => client.request({ method: "PATCH", path: "/leads/x", body: {} }), (err) => {
+    assert.doesNotMatch(err.message, /--force/);
+    return true;
+  });
+});
