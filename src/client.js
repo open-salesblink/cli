@@ -122,20 +122,20 @@ export class SalesBlinkClient {
       if (response.status === 429) {
         const retryAfterHeader = response.headers.get("retry-after");
         const retryAfterSeconds = retryAfterHeader ? parseInt(retryAfterHeader, 10) : undefined;
-        const retryAfterDisplay = retryAfterSeconds && !isNaN(retryAfterSeconds) ? retryAfterSeconds : "unknown";
+        const retryAfterDisplay = retryAfterSeconds && !isNaN(retryAfterSeconds) ? `${retryAfterSeconds}s` : "an unknown time";
         const text = await response.text().catch(() => "");
 
         if (this.retryEnabled && attempt < maxAttempts) {
           const baseDelay = retryAfterSeconds && !isNaN(retryAfterSeconds) ? retryAfterSeconds * 1000 : 1000;
           const delay = baseDelay * Math.pow(2, attempt - 1);
           process.stderr.write(
-            `Rate limited. Retry after ${retryAfterDisplay}s. Retrying in ${Math.ceil(delay / 1000)}s (attempt ${attempt}/${maxAttempts})...\n`,
+            `Rate limited. Retry after ${retryAfterDisplay}. Retrying in ${Math.ceil(delay / 1000)}s (attempt ${attempt}/${maxAttempts})...\n`,
           );
           await sleep(delay);
           continue;
         }
         throw new CliError(
-          `Rate limited. Retry after ${retryAfterDisplay}s.${text ? " " + text : ""}`,
+          `Rate limited. Retry after ${retryAfterDisplay}.${text ? " " + text : ""}`,
           EXIT_RATE_LIMITED,
         );
       }

@@ -172,7 +172,9 @@ salesblink sequences lead-messages --id ID --lead-id LEAD_ID
 salesblink sequences unsubscribe-lead --id ID --lead-id LEAD_ID
 ```
 
-Create/update options include: scheduling (`--launch-timing-mode`, `--scheduled-at`, `--timezone`), delay windows (`--delay-enabled`, `--delay-from`, `--delay-to`), reply handling (`--stop-when-reply-received`, `--stop-when-reply-received-when`), and outbox approval (`--check-email-before-sending`). Advanced fields are available via `--from-json`.
+Create/update options include: scheduling (`--launch-timing-mode`, `--scheduled-at`, `--timezone`), delay windows (`--delay-enabled`, `--delay-from`, `--delay-to`), reply handling (`--stop-when-reply-received`, `--stop-when-reply-received-when`), and outbox approval (`--check-email-before-sending`). Advanced fields are available via `--from-json`. These include out-of-office handling (`stopOnOutOfOffice`, `outOfOfficeWaitDays` 1-90, default 7). The default timezone is UTC.
+
+New sequences are drafts until launched: list them with `salesblink sequences list --status draft`.
 
 Sequences are created `paused: true` by default. Pass `--paused false` during create (or `sequences update --id ID --paused false` later) to schedule contacts and populate the lead count.
 
@@ -202,6 +204,8 @@ salesblink senders fetch-messages --id ID
 salesblink senders fetch-messages-multi --ids ID1,ID2,... | --from-json ids.json
 salesblink senders warmup-links [--owned-by EMAIL]
 ```
+
+`senders update --from-json` accepts warmup settings, including a `warmup_schedule` (days and whole-hour time slots for warmup sends). Run `salesblink senders update --help` for the fields and ranges.
 
 ### inbox
 
