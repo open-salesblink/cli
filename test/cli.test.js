@@ -110,7 +110,16 @@ test("every documented command group appears in --help", () => {
     "blocklist", "analytics", "inbox-placement", "sent", "opens", "clicks",
     "replies", "reports", "folders", "domains", "signatures", "users",
     "workspaces", "keys", "auth", "billing", "dfy",
+    "reply-tags", "tasks", "account",
   ]) {
     assert.match(stdout, new RegExp(`\\b${group}\\b`), `missing command group: ${group}`);
   }
+});
+
+test("--version and the User-Agent version match package.json", () => {
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf-8"));
+  const { stdout } = runCli(["--version"]);
+  assert.equal(stdout.trim(), pkg.version);
+  const client = readFileSync(join(root, "src", "client.js"), "utf-8");
+  assert.match(client, new RegExp(`export const VERSION = "${pkg.version.replace(/\./g, "\\.")}"`));
 });

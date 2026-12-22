@@ -4,7 +4,7 @@ import { Envelope, AnyEnvelope } from "./validate.js";
 const EmailStepSchema = z
   .object({
     type: z.literal("email"),
-    template_id: z.string(),
+    template_id: z.string().min(1),
     send_as: z.enum(["new", "followup"]).optional(),
   })
   .passthrough();
@@ -12,7 +12,7 @@ const EmailStepSchema = z
 const DelayStepSchema = z
   .object({
     type: z.literal("delay"),
-    days: z.number(),
+    days: z.number().positive(),
   })
   .passthrough();
 
@@ -31,8 +31,8 @@ const sequenceShared = {
   name: z.string().optional(),
   folder: z.string().optional(),
   starred: z.boolean().optional(),
-  senders: z.string().optional(),
-  lists: z.array(z.string()).optional(),
+  senders: z.string().min(1).optional(),
+  lists: z.array(z.string()).min(1).optional(),
   steps: z.array(StepSchema).optional(),
   launchTimingMode: z.enum(["now", "schedule"]).optional(),
   scheduledAt: z.union([z.string(), z.number()]).optional(),
@@ -69,10 +69,10 @@ const sequenceShared = {
 export const SequenceCreateBody = z
   .object({
     ...sequenceShared,
-    name: z.string(),
-    senders: z.string(),
-    lists: z.array(z.string()),
-    steps: z.array(StepSchema),
+    name: z.string().min(1),
+    senders: z.string().min(1),
+    lists: z.array(z.string()).min(1),
+    steps: z.array(StepSchema).min(1),
   })
   .passthrough();
 

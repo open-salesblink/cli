@@ -36,9 +36,10 @@ Required:
   --source <source>        from-salesblink | from-outside
 
 Options:
-  --content-type <type>    custom | sequence | template (required when source=from-salesblink or mode=recurring)
-  --sender-id <id>         Legacy single sender UUID (do not use with --email-senders)
-  --email-senders <path>   JSON file with array of sender/folder objects
+  --content-type <type>    custom | sequence | template (required when mode=recurring; with source=from-salesblink
+                           it defaults to custom when --subject and --body are set, otherwise sequence)
+  --sender-id <id>         Legacy single mailbox ID (do not use with --email-senders)
+  --email-senders <path>   JSON file with array of mailbox/folder objects
   --subject <subject>      Subject (required for custom content_type)
   --body <html>            Body HTML (required for custom content_type)
   --sequence-id <id>       Sequence ID (required for sequence content_type)
@@ -53,8 +54,8 @@ To view the full API response, append --format json to your command.
     .option("--mode <mode>", "one-time | recurring")
     .option("--source <source>", "from-salesblink | from-outside")
     .option("--content-type <type>", "custom | sequence | template")
-    .option("--sender-id <id>", "Legacy single sender UUID")
-    .option("--email-senders <path>", "JSON file with array of sender/folder objects")
+    .option("--sender-id <id>", "Legacy single mailbox ID")
+    .option("--email-senders <path>", "JSON file with array of mailbox/folder objects")
     .option("--subject <subject>", "Subject")
     .option("--body <html>", "Body HTML")
     .option("--sequence-id <id>", "Sequence ID")

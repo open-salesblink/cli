@@ -1,5 +1,5 @@
 import { printData } from "../output.js";
-import { validated, OkResponseSchema } from "../schemas/validate.js";
+import { validated, OkResponseSchema, AnyEnvelope } from "../schemas/validate.js";
 import { makeClient, resolveFormat, pick } from "./_helpers.js";
 import {
   OAuthInitBody, OpaqueResponse,
@@ -16,7 +16,7 @@ export function registerAuthCommand(program) {
     .usage("[options]")
     .addHelpText("after", `
 The API ignores any custom redirect URL and always returns the auth_url in the response.
-Open the returned URL in a browser to connect the Gmail/G Suite sender.
+Open the returned URL in a browser to connect the Gmail/G Suite mailbox.
 
 To view the full API response, append --format json to your command.
 `)
@@ -26,7 +26,7 @@ To view the full API response, append --format json to your command.
       const parsed = validated(data, OpaqueResponse);
       const url = parsed.data?.auth_url ?? parsed.data?.url ?? parsed.data;
       process.stdout.write(`${url}\n`);
-      process.stderr.write(`\nOpen the URL above in your browser to authenticate. The sender will be created automatically after OAuth.\n`);
+      process.stderr.write(`\nOpen the URL above in your browser to authenticate. The mailbox will be created automatically after OAuth.\n`);
     });
 
   cmd.command("outlook")
@@ -34,7 +34,7 @@ To view the full API response, append --format json to your command.
     .usage("[options]")
     .addHelpText("after", `
 The API ignores any custom redirect URL and always returns the auth_url in the response.
-Open the returned URL in a browser to connect the Microsoft Outlook sender.
+Open the returned URL in a browser to connect the Microsoft Outlook mailbox.
 
 To view the full API response, append --format json to your command.
 `)
@@ -44,7 +44,7 @@ To view the full API response, append --format json to your command.
       const parsed = validated(data, OpaqueResponse);
       const url = parsed.data?.auth_url ?? parsed.data?.url ?? parsed.data;
       process.stdout.write(`${url}\n`);
-      process.stderr.write(`\nOpen the URL above in your browser to authenticate. The sender will be created automatically after OAuth.\n`);
+      process.stderr.write(`\nOpen the URL above in your browser to authenticate. The mailbox will be created automatically after OAuth.\n`);
     });
 
   cmd.command("signup")
@@ -76,8 +76,11 @@ To view the full API response, append --format json to your command.
     .usage("[--redirect-url <path>] [--expiry-minutes <n>]")
     .addHelpText("after", `
 Options:
-  --redirect-url <path>   Relative path or full URL to redirect after login (default: /magic)
+  --redirect-url <path>   Relative path, or a full URL on the SalesBlink app domain, to open after login
+                          (anything else falls back to /magic; default: /magic)
   --expiry-minutes <n>    Link validity in minutes, 1-30 (default: 5)
+
+Needs an API key with the login_link scope.
 
 To view the full API response, append --format json to your command.
 `)
@@ -90,6 +93,19 @@ To view the full API response, append --format json to your command.
       printData(validated(data, OpaqueResponse), resolveFormat(program));
     });
 
+}
+
+export function registerAccountCommand(program) {
+  const cmd = program.command("account").description("Plan limits, usage and credits");
+
+  cmd.command("usage")
+    .description("Show the plan, its limits, what is used and the remaining credits")
+    .usage("[options]")
+    .action(async () => {
+      const client = makeClient(program);
+      const data = await client.request({ path: "/account/usage" });
+      printData(validated(data, AnyEnvelope), resolveFormat(program));
+    });
 }
 
 export function registerBillingCommand(program) {
@@ -133,7 +149,7 @@ export function registerDfyCommand(program) {
     .description("Get the DFY order login link")
     .usage("[options]")
     .addHelpText("after", `
-The public DFY order endpoint returns a magic login link to the email-sender connection page in the SalesBlink web UI.
+The public DFY order endpoint returns a magic login link to the Mailboxes page in the SalesBlink web UI.
 
 To view the full API response, append --format json to your command.
 `)

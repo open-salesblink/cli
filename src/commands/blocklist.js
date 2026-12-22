@@ -11,16 +11,21 @@ export function registerBlocklistCommand(program) {
 
   cmd.command("list")
     .description("List blocked emails and domains")
-    .usage("[--limit <n>] [--skip <n>] [--search <q>] [--type <email|domain>]")
+    .usage("[--limit <n>] [--skip <n>] [--search <q>] [--type <email|domain>] [--updated-since <time>] [--created-since <time>]")
     .option("--limit <n>", "Page size (values above 100 are capped at 100)", parseInt)
     .option("--skip <n>", "Offset; must be a multiple of --limit (non-multiples are rejected with a 400 error)", parseInt)
     .option("--search <q>", "Search query")
     .option("--type <type>", "Filter by entry type: email or domain")
+    .option("--updated-since <time>", "Only entries changed at or after this time (ISO 8601 or epoch milliseconds)")
+    .option("--created-since <time>", "Only entries created at or after this time (ISO 8601 or epoch milliseconds)")
     .action(async (opts) => {
       const client = makeClient(program);
       const data = await client.request({
         path: "/unsubscribe",
-        params: { limit: opts.limit, skip: opts.skip, search: opts.search, type: opts.type },
+        params: {
+          limit: opts.limit, skip: opts.skip, search: opts.search, type: opts.type,
+          updated_since: opts.updatedSince, created_since: opts.createdSince,
+        },
       });
       printData(validated(data, BlocklistListResponse), resolveFormat(program));
     });
@@ -31,7 +36,7 @@ export function registerBlocklistCommand(program) {
     .option("--emails <emails>", "Comma-separated emails", csvArr)
     .option("--domains <domains>", "Comma-separated domains", csvArr)
     .option("--from-json <path>", "Read request body from JSON file")
-    .addHelpText("after", `\nExamples:\n  salesblink blocklist add --emails spam@example.com,bad@example.com\n  salesblink blocklist add --domains competitor.com\n  salesblink blocklist add --from-json <path>\n\nJSON file (--from-json):\n  {\n    "emails": ["spam@example.com", "competitor.com"]\n  }\n\nNote: --from-json accepts the full request body and overrides other flags.\n`)
+    .addHelpText("after", `\nExamples:\n  salesblink blocklist add --emails spam@example.com,bad@example.com\n  salesblink blocklist add --domains competitor.com\n  salesblink blocklist add --from-json <path>\n\nJSON file (--from-json):\n  {\n    "emails": ["spam@example.com", "competitor.com"]\n  }\n\nAdd up to 500 emails and domains per request. The response data shows how many were added, already existed or were invalid.\n\nNote: --from-json accepts the full request body and overrides other flags.\n`)
     .action(async (opts) => {
       const client = makeClient(program);
       const raw = opts.fromJson
@@ -45,9 +50,12 @@ export function registerBlocklistCommand(program) {
   cmd.command("remove")
     .description("Remove emails/domains from the blocklist")
     .usage("[--emails <a,b>] | --from-json <path> [--preview]")
-    .option("--emails <emails>", "Comma-separated emails/domains", csvArr)
+    .option("--emails <emails>", "Comma-separated emails/domains (up to 500)", csvArr)
     .option("--from-json <path>", "Read request body from JSON file")
     .option("--preview", "Dry run: list the entries that would be removed without removing them")
+    .addHelpText("after", `
+The response data shows deleted_count, the number of entries removed.
+`)
     .action(async (opts) => {
       const client = makeClient(program);
       const raw = opts.fromJson ? loadJson(opts.fromJson) : pick({ emails: opts.emails });

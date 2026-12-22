@@ -1,6 +1,6 @@
 import { printData } from "../output.js";
 import { CliError } from "../client.js";
-import { validated, validateBody, OkResponseSchema } from "../schemas/validate.js";
+import { validated, validateBody, OkResponseSchema, AnyEnvelope } from "../schemas/validate.js";
 import { makeClient, resolveFormat, loadJson, pick, boolOpt, requireConfirm } from "./_helpers.js";
 import {
   UserCreateBody, UserUpdateBody, UsersListResponse, UserGetResponse, UserMutateResponse,
@@ -53,6 +53,8 @@ To view the full API response, append --format json to your command.
     .description("Add a user")
     .usage("--email <email> [--role <role>] [--url <url>]")
     .addHelpText("after", `
+Only workspace owners and admins can add users, up to the plan's user limit.
+
 Required:
   --email <email>  User email
 
@@ -97,13 +99,51 @@ To view the full API response, append --format json to your command.
       const data = await client.request({ method: "PATCH", path: `/users/${opts.id}`, body });
       printData(validated(data, UserMutateResponse), resolveFormat(program));
     });
+
+  cmd.command("remove")
+    .description("Remove a member from the workspace")
+    .usage("--id <id> --confirm [--force]")
+    .requiredOption("--id <id>", "User ID")
+    .option("--confirm", "Required confirmation")
+    .option("--force", "Remove the member even if sequences use their mailboxes")
+    .addHelpText("after", `
+Only owners and admins can, and you can't remove yourself. The member's API keys for this workspace stop
+working and their mailboxes in it are deleted. If a sequence uses one of those mailboxes, the API returns
+409 IN_USE with the sequence names. While the member has an active done-for-you mailbox, it returns
+400 DFY_MAILBOX, even with --force.
+`)
+    .action(async (opts) => {
+      requireConfirm(opts.confirm, `remove user ${opts.id}`);
+      const client = makeClient(program);
+      const data = await client.request({ method: "DELETE", path: `/users/${encodeURIComponent(opts.id)}`, params: { force: opts.force } });
+      printData(validated(data, AnyEnvelope), resolveFormat(program));
+    });
+
+  cmd.command("invites")
+    .description("List invites that are not accepted yet (owners and admins only)")
+    .usage("[options]")
+    .action(async () => {
+      const client = makeClient(program);
+      const data = await client.request({ path: "/invites" });
+      printData(validated(data, AnyEnvelope), resolveFormat(program));
+    });
+
+  cmd.command("cancel-invite")
+    .description("Cancel a pending invite (owners and admins only)")
+    .usage("--id <id>")
+    .requiredOption("--id <id>", "Invite ID from users invites")
+    .action(async (opts) => {
+      const client = makeClient(program);
+      const data = await client.request({ method: "DELETE", path: `/invites/${encodeURIComponent(opts.id)}` });
+      printData(validated(data, AnyEnvelope), resolveFormat(program));
+    });
 }
 
 export function registerWorkspacesCommand(program) {
   const cmd = program.command("workspaces").description("Manage workspaces");
 
   cmd.command("list")
-    .description("Get all workspaces")
+    .description("Get all workspaces (workspace owners only)")
     .usage("[--owned-by <email>]")
     .option("--owned-by <email>", "Filter by owner email")
     .addHelpText("after", "To view the full API response, append --format json to your command.\n")
@@ -117,8 +157,10 @@ export function registerWorkspacesCommand(program) {
     .description("Create a workspace")
     .usage("--name <name>")
     .addHelpText("after", `
+Only workspace owners can create workspaces. Free and expired plans get a 402 error.
+
 Required:
-  --name <name>    Workspace name
+  --name <name>    Workspace name (at least 4 characters)
 
 To view the full API response, append --format json to your command.
 `)
@@ -134,9 +176,11 @@ To view the full API response, append --format json to your command.
     .description("Update a workspace")
     .usage("--id <id> --name <name>")
     .addHelpText("after", `
+Only workspace owners can update workspaces.
+
 Required:
   --id <id>        Workspace ID
-  --name <name>    Workspace name
+  --name <name>    Workspace name (at least 4 characters)
 
 To view the full API response, append --format json to your command.
 `)
@@ -184,6 +228,8 @@ To view the full API response, append --format json to your command.
 Required:
   --id <id>      Key ID
   --confirm      Confirm the deletion
+
+You cannot delete the key you are using, or the last active key. Refresh it in the web UI instead.
 
 To view the full API response, append --format json to your command.
 `)

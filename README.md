@@ -38,7 +38,7 @@ Standalone binaries for every release are available on [GitHub Releases](https:/
 
 ```bash
 # 1. Set your API key (stored in ~/.salesblink/config.json)
-salesblink config set api_key sb-xxxxxxxxxxxxxxxx
+salesblink config set api_key key-xxxxxxxxxxxxxxxx
 
 # 2. List your sequences (campaigns)
 salesblink sequences list
@@ -58,20 +58,24 @@ The CLI resolves your API key in this order:
 
 | Priority | Method | Example |
 |---|---|---|
-| 1 | `--api-key` flag | `salesblink --api-key sb-xxx sequences list` |
-| 2 | Config file | `salesblink config set api_key sb-xxx` |
+| 1 | `--api-key` flag | `salesblink --api-key key-xxx sequences list` |
+| 2 | Config file | `salesblink config set api_key key-xxx` |
 
 The config file is stored at `~/.salesblink/config.json` with `0600` permissions.
 
-When you set `api_key`, the CLI verifies it against the API and warns (exit code 2) if the key is rejected — the key is still saved so you can fix it later. Pass `--no-verify` to skip the check (e.g. when offline).
+`config set` saves the key without checking it. Run `salesblink auth verify` to confirm the key works and see which account it belongs to.
 
 > SalesBlink expects the **raw** key in the `Authorization` header (no `Bearer` prefix, no query param) — the CLI handles this for you.
 
 ```bash
-salesblink config set api_key sb-xxxxxxxxxxxxxxxx
+salesblink config set api_key key-xxxxxxxxxxxxxxxx
 salesblink config get api_key
 salesblink config clear
 ```
+
+### API key scopes
+
+An API key can be limited to some scopes, for example `sequences.read` or `senders.write`. A request the key's scopes don't allow fails with HTTP 403 and the message `This API key does not have the "<scope>" scope.` The CLI exits with code 2. Each command needs the scope for its resource, such as `senders.write` for `senders update`. Commands that return a sign-in link (`senders connect-link`, `senders bulk-connect-link`, `auth login-link`, `keys create`, `keys refresh`, `billing` and the `dfy` link commands) need the `login_link` scope. An account with no mailboxes gets a connect link in the `senders list` response only if the key has that scope. Manage keys on the [API keys page](https://run.salesblink.io/account/integration/api).
 
 ## Output Formats
 
@@ -124,11 +128,17 @@ salesblink --retry sequences list
 
 Date options accept either a **Unix timestamp in milliseconds** or an **ISO 8601 datetime string** (e.g. `2026-07-22T14:17:00-04:00`); the CLI converts ISO strings to milliseconds before sending.
 
+`--limit` is capped at 100 on list commands (500 on `sequences leads`, `leads sequence-leads`, `analytics lead-stats` and `analytics mailbox-stats`). What `--skip` means depends on the endpoint:
+
+- A **page number** (0-based, so `--skip 1 --limit 50` returns rows 51 to 100) on `lists list`, `sequences list`, `templates list`, `senders list` and `reports list`.
+- A **row offset** on `sequences leads`, `leads sequence-leads`, `inbox list`, `inbox-placement list` and `analytics lead-stats` / `mailbox-stats`.
+- A **row offset that must be a multiple of `--limit`** (the API answers 400 otherwise) on `lists leads` and `blocklist list`.
+- The activity feeds (`sent`, `opens`, `clicks`, `replies`) use `--page` (1-based) and `--per-page` instead.
+
 ### config
 
 ```
 salesblink config set <key> <value>    Set a configuration value (api_key, base_url, format)
-                                      api_key is verified against the API; pass --no-verify to skip
 salesblink config get <key>            Get a configuration value
 salesblink config list                 Show all configuration values
 salesblink config clear                Clear all configuration
@@ -140,20 +150,32 @@ salesblink config clear                Clear all configuration
 salesblink lists list [--limit N] [--skip N] [--search Q] [--folder ID] [--integration NAME] [--sort-by FIELD] [--sort-type asc|desc]
 salesblink lists get --id ID
 salesblink lists create --name NAME [--folder F] [--starred] [--verification] [--archive-invalid] [--archive-risky] | --from-json file.json
-salesblink lists update --id ID [--name NAME] [--starred true|false] [--verification true|false] [--archive-invalid true|false] [--archive-risky true|false] | --from-json file.json
+salesblink lists update --id ID [--name NAME] [--folder ID] [--starred true|false] [--verification true|false] [--archive-invalid true|false] [--archive-risky true|false] [--duplicate-removal true|false] [--duplicate-removal-other-list true|false] [--duplicate-removal-team-list true|false] | --from-json file.json
 salesblink lists archive --id ID --archived true|false [--force]
-salesblink lists leads --id ID [--limit N] [--skip N] [--search Q] [--archived true|false] [--sort asc|desc] [--sequence ID] [--status STATUS]
+salesblink lists leads --id ID [--limit N] [--skip N] [--search Q] [--archived true|false] [--sequence ID] [--status STATUS] [--updated-since TIME] [--created-since TIME]
 ```
+
+Archiving a list a sequence uses fails with `409 IN_USE` and the sequence names. Repeat with `--force` after you confirm. Once verification (`--verification`, `--archive-invalid`, `--archive-risky`) is on for a list, it can't be turned off.
 
 ### leads
 
 ```
-salesblink leads update --id ID [--email E] [--first-name N] [--last-name N] | --from-json file.json
+salesblink leads find --email user@example.com [--limit N] [--skip N]
+salesblink leads get --id ID
+salesblink leads update --id ID [--email E] [--first-name N] [--last-name N] [--phone P] [--company C] [--title T] [--starred true|false] | --from-json file.json
 salesblink leads move --id ID --list-id LIST_ID
 salesblink leads add --list-id ID --from-json contacts.json
-salesblink leads remove --list-id ID --email user@example.com
-salesblink leads archive --id ID --archived true|false
+salesblink leads remove --list-id ID --email user@example.com | --emails A,B
+salesblink leads archive --id ID | --ids ID1,ID2 --archived true|false
+salesblink leads activity --email user@example.com
+salesblink leads activity-by-id --id ID
+salesblink leads unsubscribe --id ID
+salesblink leads sequence-leads --id SEQUENCE_ID [--limit N] [--skip N] [--status STATUS]
+salesblink leads messages --id SEQUENCE_ID --lead-id LEAD_ID
+salesblink leads unsubscribe-from-sequence --id SEQUENCE_ID --lead-id LEAD_ID
 ```
+
+`leads add`, `leads remove --emails` and `leads archive --ids` take 1 to 500 entries per request. The bulk forms report the ones that were not found. `leads move` fails with `409` if the target list already has the email.
 
 ### sequences (campaigns)
 
@@ -161,22 +183,27 @@ salesblink leads archive --id ID --archived true|false
 salesblink sequences list [--limit N] [--skip N] [--search Q] [--status running|paused|draft|completed|needs-attention] [--folder ID] [--send-all] [--sort-by FIELD] [--sort-type asc|desc]
 salesblink sequences get --id ID
 salesblink sequences create --name N --senders IDS --list-id IDS --from-json steps.json [--paused false] [options]
-salesblink sequences update --id ID [--paused true|false] [--from-json update.json] [options]
+salesblink sequences update --id ID [--paused true|false] [--from-json update.json] [--force] [options]
 salesblink sequences archive --id ID --archived true|false
 salesblink sequences clone --id ID
 salesblink sequences stats --id ID [--from DATE] [--to DATE] [--sender EMAIL]
-salesblink sequences export --id ID [--limit N] [--output PATH]
+salesblink sequences export --id ID [--limit N] [--cursor C | --all] [--output PATH]
 salesblink sequences status --id ID --status ACTIVE|PAUSED|STOPPED|ARCHIVED
-salesblink sequences leads --id ID [--limit N] [--skip N]
+salesblink sequences leads --id ID [--limit N] [--skip N] [--status STATUS]
 salesblink sequences lead-messages --id ID --lead-id LEAD_ID
 salesblink sequences unsubscribe-lead --id ID --lead-id LEAD_ID
+salesblink sequences step-stats --id ID
+salesblink sequences sender-conflicts --id ID
+salesblink sequences retry-scheduling --id ID
 ```
+
+Sending `steps` to a sequence that has branches fails with `409 FLOWCHART_BRANCHED`. `--force` goes ahead and erases the branches. To edit a branching sequence, send its `flowchart` with the `revision` from `sequences get` in `--from-json`.
 
 Create/update options include: scheduling (`--launch-timing-mode`, `--scheduled-at`, `--timezone`), delay windows (`--delay-enabled`, `--delay-from`, `--delay-to`), reply handling (`--stop-when-reply-received`, `--stop-when-reply-received-when`), and outbox approval (`--check-email-before-sending`). Advanced fields are available via `--from-json`. These include out-of-office handling (`stopOnOutOfOffice`, `outOfOfficeWaitDays` 1-90, default 7). The default timezone is UTC.
 
 New sequences are drafts until launched: list them with `salesblink sequences list --status draft`.
 
-Sequences are created `paused: true` by default. Pass `--paused false` during create (or `sequences update --id ID --paused false` later) to schedule contacts and populate the lead count.
+Sequences are created `paused: true` by default, and a sequence that was never launched is a draft. Pass `--paused false` during create (or `sequences update --id ID --paused false` later) to schedule contacts and populate the lead count. The API holds emails in the Outbox for approval unless `checkEmailBeforeSending` is `false`; the CLI sets it to `false` when you launch a scheduled sequence and don't say otherwise.
 
 ### templates
 
@@ -186,16 +213,21 @@ salesblink templates get --id ID
 salesblink templates create --name N --subject S --content HTML [--folder F] [--attachments PATH1,PATH2,PATH3] | --from-json t.json
 salesblink templates update --id ID [--from-json update.json] [--attachments PATH1,PATH2,PATH3] [--remove-attachments NAME1,NAME2]
 salesblink templates archive --id ID --archived true|false [--force]
+salesblink templates send-test --id ID --sender-id MAILBOX_ID    # goes to your own address
 ```
 
-### senders
+Archiving a template a sequence uses fails with `409 IN_USE` and the sequence names. Repeat with `--force` after you confirm.
+
+### senders (mailboxes)
+
+The dashboard calls them mailboxes, but the API paths and the command are `senders`. `salesblink mailboxes` works as an alias, so `salesblink mailboxes list` and `salesblink senders list` do the same thing.
 
 ```
 salesblink senders list [--limit N] [--skip N] [--search Q] [--folder ID] [--filter STRING] [--owned-by EMAIL]
 salesblink senders connect-link
 salesblink senders bulk-connect-link
-salesblink senders add-sender --from-json sender.json
-salesblink senders add-bulk-senders --csv-file senders.csv
+salesblink senders add-sender --from-json mailbox.json
+salesblink senders add-bulk-senders --csv-file mailboxes.csv
 salesblink senders update --id ID [--folder FOLDER-ID] [--from-json warmup.json]
 salesblink senders reconnect --id ID
 salesblink senders health --id ID
@@ -203,19 +235,50 @@ salesblink senders warmup-stats --id ID [--days N]
 salesblink senders fetch-messages --id ID
 salesblink senders fetch-messages-multi --ids ID1,ID2,... | --from-json ids.json
 salesblink senders warmup-links [--owned-by EMAIL]
+salesblink senders get --id ID
+salesblink senders usage --id ID
+salesblink senders domain-health --id ID
+salesblink senders delete --id ID --confirm [--force]
 ```
 
-`senders update --from-json` accepts warmup settings, including a `warmup_schedule` (days and whole-hour time slots for warmup sends). Run `salesblink senders update --help` for the fields and ranges.
+Deleting a mailbox a sequence uses fails with `409 IN_USE` and the sequence names. Repeat with `--force` after you confirm.
+
+Warmup limits are whole numbers from 1 to 50 a day. A new mailbox starts at 1 a day, adds 1 a day and stops at 30, and replies count inside the daily limit. A warmup schedule needs a valid IANA timezone, and an invalid one is rejected. Trial accounts can connect up to 10 mailboxes. `senders update --from-json` accepts warmup settings, including a `warmup_schedule` (days and whole-hour time slots for warmup sends). Run `salesblink senders update --help` for every setting.
 
 ### inbox
 
 ```
-salesblink inbox list [--type draft|scheduled|sent] [--sequence ID] [--search Q] [--date START-END] [--sender ID] [--limit N] [--skip N]
+salesblink inbox list [--type draft|scheduled|sent|archived] [--sequence ID] [--search Q] [--date START-END] [--sender MAILBOX_ID] [--limit N] [--skip N]
 salesblink inbox thread --message-id ID
-salesblink inbox update --message-id ID [--unread true|false] [--outcome O]
+salesblink inbox update --message-id ID [--unread true|false] [--outcome TAG]
 salesblink inbox reply --message-id ID --content HTML [--content-file PATH] [--cc E] [--bcc E]
 salesblink inbox forward --message-id ID [--email E] [--content HTML] [--content-file PATH] [--cc E] [--bcc E]
+salesblink inbox cancel --message-id ID [--id REPLY_ID]
+salesblink inbox preview --message-id ID --mode reply|forward [--email E] [--cc E] [--bcc E]
 ```
+
+`inbox preview` shows what would be sent without sending it. `--outcome` takes one of the reply tags: `interested`, `not-interested`, `automatic-response`, `meeting-request`, `out-of-office`, `do-not-contact`, `wrong-person`, `closed`, or a custom tag id from your workspace (`salesblink reply-tags list`, for example `c-pricing-question`). Replies and forwards to a recipient on your blocklist (or who unsubscribed) are refused with `403`, and nothing is sent.
+
+### reply-tags
+
+```
+salesblink reply-tags list
+salesblink reply-tags create --name NAME --color gray|green|orange|red|blue|yellow --description TEXT
+salesblink reply-tags update --id ID [--name NAME] [--color COLOR] [--description TEXT]
+salesblink reply-tags delete --id ID --confirm [--force]
+```
+
+Only owners and admins can manage reply tags. Deleting a tag a sequence uses fails with `409 IN_USE` unless you add `--force`.
+
+### tasks
+
+```
+salesblink tasks list [--status due|upcoming|completed|review] [--sequence ID] [--limit N] [--skip N]
+salesblink tasks complete --id ID
+salesblink tasks approve --ids ID1,ID2 [--mode schedule|now]
+```
+
+`--status review` lists the emails waiting in the Outbox for approval. `tasks approve` approves them, up to 200 per request. AI-personalized emails are skipped (`personalized`): approve those one at a time in the Outbox.
 
 ### inbox-placement (deliverability tests)
 
@@ -231,13 +294,15 @@ salesblink inbox-placement delete --id ID --confirm
 Emails and domains on the blocklist will not receive outreach. Uses the unsubscribe API behind the scenes.
 
 ```
-salesblink blocklist list [--limit N] [--skip N] [--search Q] [--type email|domain]
+salesblink blocklist list [--limit N] [--skip N] [--search Q] [--type email|domain] [--updated-since TIME] [--created-since TIME]
 salesblink blocklist add [--emails A,B] [--domains A,B] | --from-json file.json
 salesblink blocklist remove [--emails A,B] | --from-json file.json [--preview]
 salesblink blocklist delete --id ID [--preview]
 salesblink blocklist delete-all --confirm
 salesblink blocklist check --email user@example.com
 ```
+
+`blocklist add` and `blocklist remove` take up to 500 entries per request. `add` reports how many were added, already existed or were invalid.
 
 ### analytics
 
@@ -260,15 +325,19 @@ salesblink replies list [...same filters...]
 ### reports
 
 ```
-salesblink reports list [--limit N] [--skip N] [--from DATE] [--to DATE] [--type TYPE] [--sequence ID] [--node ID] [--email EMAIL] [--sender ID] [--message MSG] [--sort-by FIELD] [--sort-type asc|desc]
+salesblink reports list [--limit N] [--skip N] [--from DATE] [--to DATE] [--type TYPE] [--sequence ID] [--node ID] [--email EMAIL] [--sender MAILBOX_ID] [--message MSG] [--sort-by FIELD] [--sort-type asc|desc]
 ```
 
 ### folders
 
 ```
-salesblink folders list [--search Q]
-salesblink folders create --name NAME
+salesblink folders list [--type all|general|email-sender] [--search Q] [--owned-by EMAIL]
+salesblink folders create --name NAME [--type email-sender]
+salesblink folders rename --id ID --name NAME
+salesblink folders delete --id ID --confirm [--force]
 ```
+
+`--type email-sender` is a folder for mailboxes. Leave `--type` out to create a general folder for lists, templates and sequences.
 
 ### domains / signatures
 
@@ -276,6 +345,9 @@ salesblink folders create --name NAME
 salesblink domains list [--owned-by EMAIL]
 salesblink domains search --keyword KW
 salesblink signatures list [--owned-by EMAIL]
+salesblink signatures create --name NAME --content HTML | --content-file PATH
+salesblink signatures update --id ID [--name NAME] [--content HTML | --content-file PATH] [--default true|false]
+salesblink signatures delete --id ID --confirm
 ```
 
 ### users
@@ -285,7 +357,12 @@ salesblink users list
 salesblink users get --id ID
 salesblink users add --email E [--role client|user|admin|developer] [--url URL]
 salesblink users update --id ID [--name N] [--role R] | --from-json u.json
+salesblink users remove --id ID --confirm [--force]
+salesblink users invites
+salesblink users cancel-invite --id ID
 ```
+
+`users remove` also deletes the member's mailboxes in the workspace, and their API keys for it stop working. It is refused with 400 `DFY_MAILBOX`, even with `--force`, while the member has an active done-for-you mailbox.
 
 ### workspaces
 
@@ -295,26 +372,36 @@ salesblink workspaces create --name NAME
 salesblink workspaces update --id ID --name NAME
 ```
 
+Only workspace owners can list, create and update workspaces. Names need at least 4 characters. Free and expired plans can't create workspaces (`402`).
+
 ### keys (API keys)
 
 ```
 salesblink keys list
-salesblink keys create --name NAME
-salesblink keys refresh --id ID
+salesblink keys create                 # returns a login link to the API keys page
+salesblink keys refresh --id ID        # returns a login link to the API keys page
 salesblink keys delete --id ID --confirm
 ```
 
-### auth (OAuth + signup + login link)
+Keys are created and refreshed in the web UI. `keys delete` refuses to delete the key you are using or the last active key.
+
+### auth (OAuth + signup link + login link)
 
 ```
 salesblink auth google
 salesblink auth outlook
-salesblink auth signup --email E --password P --name N
+salesblink auth signup                 # returns the sign-up page link
 salesblink auth verify
 salesblink auth login-link [--redirect-url PATH] [--expiry-minutes N]
 ```
 
-> `google` and `outlook` print the OAuth URL to stdout. The API ignores any custom redirect URL; open the returned URL in a browser.
+> `google` and `outlook` print the OAuth URL to stdout. The API ignores any custom redirect URL; open the returned URL in a browser to connect the mailbox.
+
+### account
+
+```
+salesblink account usage           # plan limits, usage and credits
+```
 
 ### billing
 
@@ -327,31 +414,22 @@ salesblink billing remove-card     # returns the remove-card login link
 
 ```
 salesblink dfy orders
-salesblink dfy place-order --type google|outlook|azure --from-json order.json
-salesblink dfy add-mailbox --order-id ID [--domain-name DOMAIN] [--from-json mailbox.json]
-salesblink dfy cancel-mailbox --order-id ID --mailbox-id ID --confirm
+salesblink dfy place-order                                    # returns a login link to the Mailboxes page
+salesblink dfy add-mailbox --order-id ID                      # returns a login link to the billing subscriptions page
+salesblink dfy cancel-mailbox --order-id ID --mailbox-id ID   # returns a login link to the billing subscriptions page
 ```
 
-`dfy add-mailbox` expects an `emails` array of mailbox objects. Use `--from-json` for this request body:
-
-```json
-{
-  "domainName": "example.com",
-  "emails": [
-    { "username": "jane", "firstName": "Jane", "lastName": "Doe" }
-  ]
-}
-```
+Orders, extra mailboxes and cancellations are handled in the web UI. `place-order`, `add-mailbox` and `cancel-mailbox` print the link that opens the right page.
 
 ## `--from-json` pattern
 
-Complex create/update bodies (sequences with steps, senders, bulk imports) are easiest via a JSON file:
+Complex create/update bodies (sequences with steps, mailboxes, bulk imports) are easiest via a JSON file:
 
 ```json
 // sequence.json
 {
   "name": "Q1 Outbound",
-  "senders": "sender-id-1",
+  "senders": "mailbox-id-1",
   "lists": ["list-id-1"],
   "steps": [
     { "type": "email", "template_id": "tmpl-id-1" },
@@ -372,7 +450,7 @@ JSON output when piped, stable exit codes, all errors on stderr.
 #!/bin/bash
 set -euo pipefail
 
-salesblink config set api_key sb-xxxxxxxxxxxxxxxx
+salesblink config set api_key key-xxxxxxxxxxxxxxxx
 
 salesblink sequences list --format json | jq -r '.data[].id' | while read id; do
   echo "--- $id ---"
@@ -392,7 +470,7 @@ Nightly lead export:
 |---|---|
 | `0` | Success |
 | `1` | General error (bad input, validation failure, API error) |
-| `2` | Authentication failure (missing or invalid API key) |
+| `2` | Authentication or permission failure (missing or invalid API key, a key without the needed scope, or another 403) |
 | `3` | Resource not found (404) |
 | `4` | Rate limited (429) — re-run with `--retry` |
 

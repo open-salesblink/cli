@@ -10,6 +10,7 @@ export const ListCreateBody = z
     verification: z.boolean().optional(),
     archive_invalid: z.boolean().optional(),
     archive_risky: z.boolean().optional(),
+    verify_at_send: z.boolean().optional(),
     removeDuplicates: z.object({}).passthrough().optional(),
   })
   .passthrough();
@@ -28,7 +29,7 @@ export const ListUpdateBody = z
   })
   .passthrough();
 
-export const ArchiveBody = z.object({ archived: z.boolean().optional() }).passthrough();
+export const ArchiveBody = z.object({ archived: z.boolean().optional(), force: z.boolean().optional() }).passthrough();
 
 const SNAKE_CASE_REGEX = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
 
@@ -81,12 +82,17 @@ const ContactInputSchema = snakeCaseOnly(
 export const ContactsAddBody = z
   .object({
     list_id: z.string(),
-    contacts: z.array(ContactInputSchema),
+    contacts: z.array(ContactInputSchema).min(1).max(500),
     remove_duplicates: z.boolean().optional(),
   })
   .passthrough();
 
-export const ContactsRemoveBody = z.object({ list_id: z.string(), email: z.string() }).passthrough();
+export const ContactsRemoveBody = z
+  .object({ list_id: z.string(), email: z.string().optional(), emails: z.array(z.string()).min(1).max(500).optional() })
+  .passthrough();
+
+// archived is required here: the API archives when it is missing, so a typo in --archived must not pass
+export const ContactsArchiveBulkBody = z.object({ ids: z.array(z.string()).min(1).max(500), archived: z.boolean() });
 
 // ── Responses ───────────────────────────────────────────────────────────────
 export const ContactSchema = z

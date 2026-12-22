@@ -1,7 +1,7 @@
 import { printData } from "../output.js";
-import { validated, validateBody } from "../schemas/validate.js";
+import { validated, validateBody, AnyEnvelope } from "../schemas/validate.js";
 
-import { makeClient, resolveFormat, loadJson, pick, csvArr } from "./_helpers.js";
+import { makeClient, resolveFormat, loadJson, pick, csvArr, requireConfirm } from "./_helpers.js";
 import {
   SenderUpdateBody, SenderIdsBody,
   SendersListResponse, SenderMutateResponse, WarmupLinksResponse,
@@ -11,16 +11,16 @@ import {
 
 
 export function registerSendersCommand(program) {
-  const cmd = program.command("senders").description("Manage email sender accounts");
+  const cmd = program.command("senders").alias("mailboxes").description("Manage mailboxes (called senders in the API paths)");
 
   cmd.command("list")
-    .description("Get all email senders (flat list, not grouped by folder)")
+    .description("Get all mailboxes (flat list, not grouped by folder)")
     .usage("[--limit <n>] [--skip <n>] [--search <q>] [--folder <id>] [--filter <string>] [--owned-by <email>]")
     .option("--limit <n>", "Page size", parseInt)
-    .option("--skip <n>", "Offset", parseInt)
-    .option("--search <q>", "Search query")
-    .option("--folder <id>", "Email-sender folder UUID filter")
-    .option("--filter <string>", "Legacy filter string")
+    .option("--skip <n>", "Page number, 0-based (the API skips skip x limit mailboxes)", parseInt)
+    .option("--search <q>", "Search by email address or alias")
+    .option("--folder <id>", "Mailbox folder UUID filter (a folder created with --type email-sender)")
+    .option("--filter <string>", "has-error | connecting | connected | warmup-active | warmup-paused | ready-for-outreach | no-custom-domain")
     .option("--owned-by <email>", "Filter by owner email")
     .action(async (opts) => {
       const client = makeClient(program);
@@ -35,10 +35,11 @@ export function registerSendersCommand(program) {
     });
 
   cmd.command("connect-link")
-    .description("Get Sender Connection Link")
+    .description("Get the mailbox connection link")
     .usage("[options]")
     .addHelpText("after", `
-The public sender endpoint returns a magic login link to the email-sender connection page in the SalesBlink web UI.
+The public endpoint returns a magic login link to the mailbox connection page in the SalesBlink web UI.
+Needs an API key with the login_link scope.
 
 To view the full API response, append --format json to your command.
 `)
@@ -49,10 +50,11 @@ To view the full API response, append --format json to your command.
     });
 
   cmd.command("bulk-connect-link")
-    .description("Get Bulk Sender Upload Link")
+    .description("Get the bulk mailbox upload link")
     .usage("[options]")
     .addHelpText("after", `
-The public bulk sender endpoint returns a magic login link to the email-sender connection page in the SalesBlink web UI.
+The public bulk endpoint returns a magic login link to the mailbox connection page in the SalesBlink web UI.
+Needs an API key with the login_link scope.
 
 To view the full API response, append --format json to your command.
 `)
@@ -63,11 +65,11 @@ To view the full API response, append --format json to your command.
     });
 
   cmd.command("add-sender")
-    .description("Add a new email sender (SMTP/IMAP) directly")
+    .description("Add a new mailbox (SMTP/IMAP) directly")
     .usage("--from-json <path>")
-    .requiredOption("--from-json <path>", "JSON file with sender details")
+    .requiredOption("--from-json <path>", "JSON file with mailbox details")
     .addHelpText("after", `
-The public add-sender endpoint allows you to connect an email sender directly using SMTP/IMAP credentials.
+The public add-sender endpoint connects a mailbox directly using SMTP/IMAP credentials.
 
 JSON file (--from-json) — minimal example (required fields only):
   {
@@ -91,9 +93,16 @@ All supported fields:
              sequence_ramp_up_frequency, sequence_max_daily_frequency
   Other:     signature_id, custom_tracking_url, dkim_identifier, reply_to_email
 
-Omit imap_host for an SMTP-only sender (no inbox, replies or warmup). With IMAP,
-inbox monitoring is always on. The sender connects in the background; check
+Omit imap_host for an SMTP-only mailbox (no inbox, replies or warmup). With IMAP,
+inbox monitoring is always on. The mailbox connects in the background; check
 "salesblink senders list" for sendingEnabled: true before using it.
+
+Warmup limits are whole numbers from 1 to 50 per day. A new mailbox starts at
+1 a day, adds 1 a day (auto_ramp_up_enabled defaults to true) and stops at 30
+(max_daily_frequency). Replies count inside the daily limit.
+Sequence limits are whole numbers from 1 to 100,000 (defaults 30, +3, 30).
+An account over its plan limit gets a 403 "Mailbox limit reached". Trial
+accounts can connect up to 10 mailboxes.
 
 To view the full API response, append --format json to your command.
 `)
@@ -105,13 +114,14 @@ To view the full API response, append --format json to your command.
     });
 
   cmd.command("add-bulk-senders")
-    .description("Upload a CSV file containing multiple email senders")
+    .description("Upload a CSV file containing multiple mailboxes")
     .usage("--csv-file <path>")
     .requiredOption("--csv-file <path>", "Path to the CSV file")
     .addHelpText("after", `
-The public add-bulk-senders endpoint allows you to upload a CSV file to connect multiple senders.
-Existing senders (matched by from_email) are updated; new senders are created.
-Rows matching a Gmail/Outlook OAuth sender are skipped. Leave imap_host empty
+The public add-bulk-senders endpoint uploads a CSV file to connect multiple mailboxes.
+Existing mailboxes (matched by from_email) are updated; new mailboxes are created.
+A new mailbox needs its password. A blank cell on an existing mailbox keeps its stored value.
+Rows matching a Gmail/Outlook OAuth mailbox are skipped. Leave imap_host empty
 for SMTP-only rows; inbox monitoring is only enabled when inbox_enable is true.
 
 CSV columns:
@@ -129,6 +139,9 @@ CSV columns:
              (or max_emails_per_day)
   Other:     signature_id, custom_tracking_url, dkim_identifier, reply_to_email
 
+Blank warmup cells use the new-mailbox defaults: 1 a day, +1 a day, maximum 30.
+Warmup limits are whole numbers from 1 to 50. An upload that would pass the plan's mailbox limit is rejected.
+
 To view the full API response, append --format json to your command.
 `)
     .action(async (opts) => {
@@ -142,12 +155,64 @@ To view the full API response, append --format json to your command.
     });
 
   cmd.command("update")
-    .description("Update a sender (warmup, tracking, signature, folder, etc.)")
+    .description("Update a mailbox (warmup, tracking, signature, folder, etc.)")
     .usage("--id <id> [--folder <folder-id>] [--from-json <path>]")
-    .requiredOption("--id <id>", "Sender ID")
-    .option("--folder <folder-id>", "Email-sender folder ID to move the sender into (a folder created with --type email-sender). Pass an empty string to remove from folder.")
+    .requiredOption("--id <id>", "Mailbox ID")
+    .option("--folder <folder-id>", "Mailbox folder ID to move the mailbox into (a folder created with --type email-sender). Pass an empty string to remove from folder.")
     .option("--from-json <path>", "Read request body from JSON file (recommended)")
-    .addHelpText("after", `\nExamples:\n  salesblink senders update --id <id> --from-json <path>\n  salesblink senders update --id <id> --folder <folder-id>\n\nJSON file (--from-json):\n  {\n    "warmup_enabled": true,\n    "max_daily_frequency": 40,\n    "warmup_urls": ["<warmup-link-id>"],\n    "warmup_schedule": {\n      "enabled": true,\n      "timezone": "America/New_York",\n      "days": [{ "name": "Monday", "enabled": true, "slots": [{ "fromTime": "09:00", "toTime": "17:00" }] }]\n    },\n    "signature": "<p>...</p>",\n    "folder": "folder_uuid"\n  }\n\nWarmup fields: warmup_enabled, auto_ramp_up_enabled, max_daily_frequency, starting_warmup_frequency\nand ramp_up_frequency (1-50 each), open_rate, spam_protection and read_emulation (1-100 each),\nwarmup_keyword (non-empty, max 100 chars, e.g. "blue-river"), warmup_urls (link IDs from\n"senders warmup-links"), warmup_templates (template IDs), warmup_schedule (slots are whole hours,\nup to 4 per day).\n\nUse the "folder" field to move an email sender into an email-sender folder, or pass an empty string to remove it from its current folder. Lists and other assets use general folders and cannot be placed in an email-sender folder.\n\nNote: --from-json accepts the full request body and overrides other flags.\n`)
+    .addHelpText("after", `
+Examples:
+  salesblink senders update --id <id> --from-json <path>
+  salesblink senders update --id <id> --folder <folder-id>
+
+JSON file (--from-json):
+  {
+    "warmup_enabled": true,
+    "max_daily_frequency": 40,
+    "warmup_urls": ["<warmup-link-id>"],
+    "warmup_schedule": {
+      "enabled": true,
+      "timezone": "America/New_York",
+      "days": [{ "name": "Monday", "enabled": true, "slots": [{ "fromTime": "09:00", "toTime": "17:00" }] }]
+    },
+    "signature": "<p>...</p>",
+    "folder": "folder_uuid"
+  }
+
+Warmup fields:
+  warmup_enabled, auto_ramp_up_enabled   true or false. A new DFY mailbox starts with warmup off and
+                                         turns it on 48 hours after it first connects; turning
+                                         warmup on sooner cancels that automatic start.
+  starting_warmup_frequency,
+  ramp_up_frequency, max_daily_frequency Whole numbers from 1 to 50 a day. A new mailbox starts at 1,
+                                         adds 1 a day and stops at 30. Replies count inside the limit.
+  open_rate, spam_protection,
+  read_emulation                         Whole numbers from 1 to 100
+  warmup_keyword                         The mailbox's warmup tag, a non-empty string of up to 100
+                                         characters, for example "blue-river"
+  warmup_urls                            Link IDs from "senders warmup-links"
+  warmup_templates                       IDs of your email templates (not archived or deleted)
+  warmup_schedule                        enabled, timezone, days. Pass null to turn it off.
+
+Changing open_rate, spam_protection, warmup_urls or warmup_templates needs a plan that includes them
+(otherwise 403).
+
+warmup_schedule rules: timezone is an IANA name such as "America/New_York" (default UTC; an invalid name
+is rejected). Day names are Sunday to Saturday. Each day has at most 4 slots, and slots do not overlap. Slot times are
+whole hours ("HH:00"), and toTime can be "24:00". An enabled day needs a slot, and an enabled schedule
+needs at least one enabled day.
+
+Sequence and health fields: sequence_auto_ramp_up_enabled, sequence_initial_daily_frequency,
+sequence_ramp_up_frequency, sequence_max_daily_frequency (whole numbers from 1 to 100,000),
+pause_cold_emails_when_health_low, pause_cold_emails_health_threshold (0 to 100).
+Other fields: inbox_enabled, inbox_path, spam_path, signature, reply_to, dkim_identifier,
+use_custom_tracking_domain, tracking_domain.
+
+Use the "folder" field to move a mailbox into a mailbox folder, or pass an empty string to remove it
+from its current folder. Lists and other assets use general folders and cannot be placed in a mailbox folder.
+
+Note: --from-json accepts the full request body and overrides other flags.
+`)
     .action(async (opts) => {
       const client = makeClient(program);
       const raw = opts.fromJson ? loadJson(opts.fromJson) : pick({ folder: opts.folder });
@@ -173,9 +238,9 @@ To view the full API response, append --format json to your command.
 
 
   cmd.command("reconnect")
-    .description("Reconnect a sender")
+    .description("Reconnect a mailbox")
     .usage("--id <id>")
-    .requiredOption("--id <id>", "Sender ID")
+    .requiredOption("--id <id>", "Mailbox ID")
     .action(async (opts) => {
       const client = makeClient(program);
       const data = await client.request({ method: "POST", path: `/senders/${opts.id}/reconnect` });
@@ -183,9 +248,9 @@ To view the full API response, append --format json to your command.
     });
 
   cmd.command("health")
-    .description("Get sender health and reputation score")
+    .description("Get mailbox health and reputation score")
     .usage("--id <id>")
-    .requiredOption("--id <id>", "Sender ID")
+    .requiredOption("--id <id>", "Mailbox ID")
     .action(async (opts) => {
       const client = makeClient(program);
       const data = await client.request({ path: `/senders/${opts.id}/health` });
@@ -193,9 +258,9 @@ To view the full API response, append --format json to your command.
     });
 
   cmd.command("warmup-stats")
-    .description("Get sender warmup daily stats")
+    .description("Get mailbox warmup daily stats")
     .usage("--id <id> [--days <n>]")
-    .requiredOption("--id <id>", "Sender ID")
+    .requiredOption("--id <id>", "Mailbox ID")
     .option("--days <n>", "Number of days (max 90)", parseInt)
     .action(async (opts) => {
       const client = makeClient(program);
@@ -204,9 +269,9 @@ To view the full API response, append --format json to your command.
     });
 
   cmd.command("fetch-messages")
-    .description("Fetch messages from a sender's inbox")
+    .description("Fetch messages from a mailbox's inbox")
     .usage("--id <id>")
-    .requiredOption("--id <id>", "Sender ID")
+    .requiredOption("--id <id>", "Mailbox ID")
     .action(async (opts) => {
       const client = makeClient(program);
       const data = await client.request({ method: "POST", path: `/senders/${opts.id}/fetch-messages` });
@@ -214,9 +279,9 @@ To view the full API response, append --format json to your command.
     });
 
   cmd.command("fetch-messages-multi")
-    .description("Bulk fetch messages across multiple senders")
+    .description("Bulk fetch messages across multiple mailboxes")
     .usage("--ids <id1,id2,...> | --from-json <path>")
-    .option("--ids <ids>", "Comma-separated sender IDs", csvArr)
+    .option("--ids <ids>", "Comma-separated mailbox IDs", csvArr)
     .option("--from-json <path>", "JSON file: { ids: [...] }")
     .action(async (opts) => {
       const client = makeClient(program);
@@ -226,4 +291,55 @@ To view the full API response, append --format json to your command.
       printData(validated(data, SenderFetchMessagesResponse), resolveFormat(program));
     });
 
+
+  cmd.command("get")
+    .description("Get one mailbox")
+    .usage("--id <id>")
+    .requiredOption("--id <id>", "Mailbox ID")
+    .action(async (opts) => {
+      const client = makeClient(program);
+      const data = await client.request({ path: `/senders/${encodeURIComponent(opts.id)}` });
+      printData(validated(data, AnyEnvelope), resolveFormat(program));
+    });
+
+  cmd.command("usage")
+    .description("Show which sequences use a mailbox and what is waiting on it")
+    .usage("--id <id>")
+    .requiredOption("--id <id>", "Mailbox ID")
+    .action(async (opts) => {
+      const client = makeClient(program);
+      const data = await client.request({ path: `/senders/${encodeURIComponent(opts.id)}/usage` });
+      printData(validated(data, AnyEnvelope), resolveFormat(program));
+    });
+
+  cmd.command("domain-health")
+    .description("Check the mailbox's domain (SPF, DKIM, DMARC, MX, website, blacklists)")
+    .usage("--id <id>")
+    .requiredOption("--id <id>", "Mailbox ID")
+    .addHelpText("after", `
+Runs a live check, which can take a few seconds. It counts against the 10-per-minute PUT/DELETE limit.
+`)
+    .action(async (opts) => {
+      const client = makeClient(program);
+      const data = await client.request({ path: `/senders/${encodeURIComponent(opts.id)}/domain-health` });
+      printData(validated(data, AnyEnvelope), resolveFormat(program));
+    });
+
+  cmd.command("delete")
+    .description("Delete a mailbox")
+    .usage("--id <id> --confirm [--force]")
+    .requiredOption("--id <id>", "Mailbox ID")
+    .option("--confirm", "Required confirmation")
+    .option("--force", "Delete even if sequences use the mailbox")
+    .addHelpText("after", `
+If a sequence uses the mailbox, the API returns 409 IN_USE with the sequence names. Check with
+\`salesblink senders usage --id <id>\` first, and add --force only when those sequences can stop using it.
+An active done-for-you mailbox can't be deleted here (400 DFY_MAILBOX).
+`)
+    .action(async (opts) => {
+      requireConfirm(opts.confirm, `delete mailbox ${opts.id}`);
+      const client = makeClient(program);
+      const data = await client.request({ method: "DELETE", path: `/senders/${encodeURIComponent(opts.id)}`, params: { force: opts.force } });
+      printData(validated(data, AnyEnvelope), resolveFormat(program));
+    });
 }

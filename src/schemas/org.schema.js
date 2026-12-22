@@ -43,3 +43,7 @@ export const DomainsListResponse = Envelope(z.array(DomainSchema));
 export const DomainsSearchResponse = AnyEnvelope;
 
 export const SignaturesListResponse = AnyEnvelope;
+export const SignatureCreateBody = z.object({ name: z.string().min(1), content: z.string().min(1) });
+export const SignatureUpdateBody = z
+  .object({ name: z.string().optional(), content: z.string().optional(), default: z.boolean().optional() })
+  .refine((b) => Object.keys(b).length > 0, { message: "Send at least one of name, content or default" });

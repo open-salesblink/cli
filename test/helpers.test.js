@@ -39,7 +39,7 @@ test("boolOpt parses boolean-ish strings", () => {
   assert.equal(boolOpt("0"), false);
   assert.equal(boolOpt("no"), false);
   assert.equal(boolOpt(true), true);
-  assert.equal(boolOpt("bogus"), undefined);
+  assert.throws(() => boolOpt("bogus"), /use true or false/);
   assert.equal(boolOpt(undefined), undefined);
 });
 

@@ -3,9 +3,9 @@ import { Envelope, AnyEnvelope } from "./validate.js";
 
 export const TemplateCreateBody = z
   .object({
-    name: z.string(),
-    subject_line: z.string(),
-    content: z.string(),
+    name: z.string().min(1),
+    subject_line: z.string().min(1),
+    content: z.string().min(1),
     folder: z.string().optional(),
     starred: z.boolean().optional(),
     attachments: z.array(z.unknown()).optional(),
@@ -24,7 +24,7 @@ export const TemplateUpdateBody = z
   })
   .passthrough();
 
-export const ArchiveBody = z.object({ archived: z.boolean().optional() }).passthrough();
+export const ArchiveBody = z.object({ archived: z.boolean().optional(), force: z.boolean().optional() }).passthrough();
 
 export const TemplateSchema = z
   .object({

@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import { readConfig } from "./config.js";
 
 const DEFAULT_BASE_URL = "https://run.salesblink.io/api/public/v1.0.0";
-const VERSION = "0.1.0";
+export const VERSION = "0.5.0";
 
 export const EXIT_OK = 0;
 export const EXIT_ERROR = 1;
@@ -49,7 +49,8 @@ export class SalesBlinkClient {
   }
 
   async request(opts) {
-    const { method = "GET", path, params, body, file, files, rawText } = opts;
+    // withHeaders (with rawText): return { text, headers } so a caller can read paging headers
+    const { method = "GET", path, params, body, file, files, rawText, withHeaders } = opts;
     const url = new URL(`${this.baseUrl}${path}`);
     if (params) {
       for (const [key, value] of Object.entries(params)) {
@@ -146,7 +147,7 @@ export class SalesBlinkClient {
         if (response.status === 409) {
           try {
             if (JSON.parse(text)?.code === "IN_USE") {
-              hint = "\nArchiving it stops those sequence steps from working. Re-run with --force only if that is intended (agents: confirm with the user first).";
+              hint = "\nSequences still use it, and archiving, deleting or removing it can stop them from working. Re-run with --force only if that is intended (agents: confirm with the user first).";
             }
           } catch {
             // not JSON: show the raw text only
@@ -155,6 +156,7 @@ export class SalesBlinkClient {
         throw new CliError(`API error ${response.status}: ${text || response.statusText}${hint}`, EXIT_ERROR);
       }
 
+      if (rawText && withHeaders) return { text: await response.text(), headers: response.headers };
       if (rawText) return await response.text();
       const text = await response.text();
       if (!text) return null;

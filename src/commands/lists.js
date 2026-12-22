@@ -13,7 +13,7 @@ export function registerListsCommand(program) {
     .description("Get all lists")
     .usage("[--limit <n>] [--skip <n>] [--search <q>] [--folder <id>] [--integration <name>] [--sort-by <field>] [--sort-type asc|desc] [--owned-by <email>]")
     .option("--limit <n>", "Page size", parseInt)
-    .option("--skip <n>", "Offset", parseInt)
+    .option("--skip <n>", "Page number, 0-based (the API skips skip x limit lists)", parseInt)
     .option("--search <q>", "Search query")
     .option("--folder <id>", "Filter by folder ID")
     .option("--integration <name>", "Filter by integration name")
@@ -32,7 +32,7 @@ To view the full API response, append --format json to your command.
         params: {
           limit: opts.limit, skip: opts.skip, search: opts.search,
           folder: opts.folder, integration: opts.integration,
-          sortBy: opts.sortBy, sortType: opts.sortType,
+          sortBy: opts.sortBy, sortType: opts.sortType?.toUpperCase(), // the API sorts descending only for "DESC"
           owned_by: opts.ownedBy,
         },
       });
@@ -40,9 +40,13 @@ To view the full API response, append --format json to your command.
     });
 
   cmd.command("get")
-    .description("Get a specific list")
+    .description("Get a specific list (includes verification_status)")
     .usage("--id <id>")
     .requiredOption("--id <id>", "List ID")
+    .addHelpText("after", `
+verification_status is one of not_required, running, paused (out of verification credits), done or no_leads.
+verify_at_send: true means leads are verified right before their first email; running is normal for such a list.
+`)
     .action(async (opts) => {
       const client = makeClient(program);
       const data = await client.request({ path: `/lists/${opts.id}` });
@@ -51,15 +55,16 @@ To view the full API response, append --format json to your command.
 
   cmd.command("create")
     .description("Create a list")
-    .usage("[--name <name>] [--folder <folder>] [--starred] [--verification] [--archive-invalid] [--archive-risky] | --from-json <path>")
+    .usage("[--name <name>] [--folder <folder>] [--starred] [--verification] [--archive-invalid] [--archive-risky] [--verify-at-send] | --from-json <path>")
     .option("--name <name>", "List name")
-    .option("--folder <folder>", "General folder ID (a folder created without --type, not an email-sender folder)")
+    .option("--folder <folder>", "General folder ID (a folder created without --type, not a mailbox folder)")
     .option("--starred", "Star the list")
     .option("--verification", "Enable verification")
     .option("--archive-invalid", "Archive invalid emails")
     .option("--archive-risky", "Archive risky emails")
+    .option("--verify-at-send", "Verify each lead right before its first email (needs --verification; set at creation only)")
     .option("--from-json <path>", "Read request body from JSON file")
-    .addHelpText("after", `\nExamples:\n  salesblink lists create --name <name>\n  salesblink lists create --from-json <path>\n\nJSON file (--from-json):\n  {\n    "name": "string",\n    "folder": "string",\n    "starred": true,\n    "verification": true,\n    "archive_invalid": true,\n    "archive_risky": true\n  }\n\nNote: --from-json accepts the full request body and overrides other flags.\n`)
+    .addHelpText("after", `\nExamples:\n  salesblink lists create --name <name>\n  salesblink lists create --from-json <path>\n\nJSON file (--from-json):\n  {\n    "name": "string",\n    "folder": "string",\n    "starred": true,\n    "verification": true,\n    "archive_invalid": true,\n    "archive_risky": true,\n    "verify_at_send": true\n  }\n\nNote: --from-json accepts the full request body and overrides other flags.\n`)
     .action(async (opts) => {
       const client = makeClient(program);
       const raw = opts.fromJson
@@ -67,6 +72,7 @@ To view the full API response, append --format json to your command.
         : pick({
             name: opts.name, folder: opts.folder, starred: opts.starred,
             verification: opts.verification, archive_invalid: opts.archiveInvalid, archive_risky: opts.archiveRisky,
+            verify_at_send: opts.verifyAtSend,
           });
       const body = validateBody(raw, ListCreateBody);
       const data = await client.request({ method: "POST", path: "/lists", body });
@@ -78,11 +84,11 @@ To view the full API response, append --format json to your command.
     .usage("--id <id> [--name <name>] [--folder <folder-id>] [--starred <bool>] [--verification <bool>] [--archive-invalid <bool>] [--archive-risky <bool>] [--duplicate-removal <bool>] [--duplicate-removal-other-list <bool>] [--duplicate-removal-team-list <bool>] | --from-json <path>")
     .requiredOption("--id <id>", "List ID")
     .option("--name <name>", "List name")
-    .option("--folder <folder-id>", "General folder ID to move the list into (a folder created without --type, not an email-sender folder)")
+    .option("--folder <folder-id>", "General folder ID to move the list into (a folder created without --type, not a mailbox folder)")
     .option("--starred <bool>", "Starred (true/false)")
-    .option("--verification <bool>", "Verification (true/false)")
-    .option("--archive-invalid <bool>", "Archive invalid (true/false)")
-    .option("--archive-risky <bool>", "Archive risky (true/false)")
+    .option("--verification <bool>", "Verification (true/false). Once on, it cannot be turned off")
+    .option("--archive-invalid <bool>", "Archive invalid (true/false). Once on, it cannot be turned off")
+    .option("--archive-risky <bool>", "Archive risky (true/false). Once on, it cannot be turned off")
     .option("--duplicate-removal <bool>", "Duplicate removal within list (true/false)")
     .option("--duplicate-removal-other-list <bool>", "Duplicate removal across your lists (true/false)")
     .option("--duplicate-removal-team-list <bool>", "Duplicate removal across team lists (true/false)")
@@ -108,33 +114,34 @@ To view the full API response, append --format json to your command.
     .usage("--id <id> --archived <bool> [--force]")
     .requiredOption("--id <id>", "List ID")
     .requiredOption("--archived <bool>", "true to archive, false to unarchive")
-    .option("--force", "Archive even if sequences use this list")
+    .option("--force", "Archive even if a sequence uses the list")
     .addHelpText("after", `
-If sequences use this list, the API refuses to archive it (409 IN_USE) and lists
-those sequences. Nothing is changed. Archiving it anyway can break those sequences;
-re-run with --force only once that is confirmed.
+If a sequence uses the list, archiving returns 409 IN_USE with the sequence names.
+Run it again with --force after you confirm those sequences should stop using it.
 `)
     .action(async (opts) => {
       const client = makeClient(program);
-      const body = validateBody(pick({ archived: boolOpt(opts.archived), force: opts.force ? true : undefined }), ArchiveBody);
+      const body = validateBody(pick({ archived: boolOpt(opts.archived), force: opts.force }), ArchiveBody);
       const data = await client.request({ method: "PUT", path: `/lists/${opts.id}/archive`, body });
       printData(validated(data, OkResponseSchema), resolveFormat(program));
     });
 
   cmd.command("leads")
     .description("Get leads in a list")
-    .usage("--id <id> [--limit <n>] [--skip <n>] [--search <q>] [--archived <bool>] [--sort asc|desc] [--sequence <id>] [--status <status>] [--owned-by <email>]")
+    .usage("--id <id> [--limit <n>] [--skip <n>] [--search <q>] [--archived <bool>] [--sequence <id>] [--status <status>] [--updated-since <time>] [--created-since <time>] [--owned-by <email>]")
     .requiredOption("--id <id>", "List ID")
-    .option("--limit <n>", "Page size (max 500)", parseInt)
-    .option("--skip <n>", "Offset", parseInt)
+    .option("--limit <n>", "Page size (default and maximum 100)", parseInt)
+    .option("--skip <n>", "Offset; must be a multiple of --limit (otherwise the API answers 400)", parseInt)
     .option("--search <q>", "Search query")
     .option("--archived <bool>", "Filter archived (truthy only; false is unreliable)")
-    .option("--sort <dir>", "Sort direction by creation date: asc or desc")
+    .option("--sort <dir>", "Accepted but ignored by the API: leads always come back oldest first")
     .option("--sequence <id>", "Filter by sequence ID")
     .option("--status <status>", "Filter by lead status: not_contacted, contacted, opened, clicked, replied, bounced, unsubscribed. Works with or without --sequence; without it, the status matches across all sequences. Omit to return the full list")
+    .option("--updated-since <time>", "Only leads changed at or after this time (ISO 8601 or epoch milliseconds)")
+    .option("--created-since <time>", "Only leads created at or after this time (ISO 8601 or epoch milliseconds)")
     .option("--owned-by <email>", "Filter by owner email")
     .addHelpText("after", `
-Supported filters: search, archived, sort, sequence, status, owned-by. Limit can be up to 500.
+Supported filters: search, archived, sequence, status, updated-since, created-since, owned-by. Leads come back oldest first. Limit can be up to 100.
 
 To view the full API response, append --format json to your command.
 `)
@@ -146,6 +153,7 @@ To view the full API response, append --format json to your command.
           limit: opts.limit, skip: opts.skip, search: opts.search,
           archived: boolOpt(opts.archived), sort: opts.sort,
           sequence: opts.sequence, status: opts.status,
+          updated_since: opts.updatedSince, created_since: opts.createdSince,
           owned_by: opts.ownedBy,
         },
       });

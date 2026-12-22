@@ -60,7 +60,8 @@ export function boolOpt(v) {
   const s = String(v).toLowerCase();
   if (s === "true" || s === "1" || s === "yes") return true;
   if (s === "false" || s === "0" || s === "no") return false;
-  return undefined;
+  // dropping a typo would send the API's default, which can be the opposite of what was meant
+  throw new CliError(`Invalid value "${v}": use true or false`, EXIT_ERROR);
 }
 
 export function requireConfirm(confirm, action) {

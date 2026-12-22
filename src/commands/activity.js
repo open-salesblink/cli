@@ -5,14 +5,14 @@ import { ActivityResponse, ReportsResponse } from "../schemas/activity.schema.js
 
 function activityOpts(cmd) {
   return cmd
-    .option("--per-page <n>", "Page size", parseInt)
-    .option("--page <n>", "Page number", parseInt)
+    .option("--per-page <n>", "Page size (default and maximum 100)", parseInt)
+    .option("--page <n>", "Page number, 1-based (default 1)", parseInt)
     .option("--sequence-id <id>", "Filter by sequence")
     .option("--recipient-email <email>", "Filter by recipient email")
     .option("--since <date>", "Since date (Unix ms or ISO 8601)")
     .option("--from <date>", "From date (Unix ms or ISO 8601)")
     .option("--to <date>", "To date (Unix ms or ISO 8601)")
-    .option("--owned-by <email>", "Filter by owner email");
+    .option("--owned-by <email>", "Accepted for compatibility; the API ignores it for activity feeds");
 }
 
 function registerActivity(program, name, path, description) {
@@ -61,7 +61,7 @@ To view the full API response, append --format json to your command.
     .option("--sequence <id>", "Filter by sequence ID")
     .option("--node <id>", "Filter by node/template ID")
     .option("--email <email>", "Filter by recipient email")
-    .option("--sender <id>", "Filter by sender ID")
+    .option("--sender <id>", "Filter by mailbox ID")
     .option("--message <msg>", "Filter by log message, e.g. 'Sent'")
     .option("--sort-by <field>", "Sort field")
     .option("--sort-type <type>", "Sort direction: asc or desc")
@@ -75,7 +75,7 @@ To view the full API response, append --format json to your command.
           from: toTimestamp(opts.from), to: toTimestamp(opts.to),
           type: opts.type, sequence: opts.sequence, node: opts.node,
           email: opts.email, sender: opts.sender, message: opts.message,
-          sortBy: opts.sortBy, sortType: opts.sortType,
+          sortBy: opts.sortBy, sortType: opts.sortType?.toUpperCase(), // the API sorts descending only for "DESC"
           owned_by: opts.ownedBy,
         },
       });

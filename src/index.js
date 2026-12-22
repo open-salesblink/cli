@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { Command } from "commander";
-import { CliError } from "./client.js";
+import { CliError, VERSION } from "./client.js";
 import { detectFormat, printError } from "./output.js";
 import { registerConfigCommand } from "./commands/config-cmd.js";
 import { registerListsCommand } from "./commands/lists.js";
@@ -9,7 +9,8 @@ import { registerLeadsCommand } from "./commands/leads.js";
 import { registerSequencesCommand } from "./commands/sequences.js";
 import { registerTemplatesCommand } from "./commands/templates.js";
 import { registerSendersCommand } from "./commands/senders.js";
-import { registerInboxCommand } from "./commands/inbox.js";
+import { registerInboxCommand, registerReplyTagsCommand } from "./commands/inbox.js";
+import { registerTasksCommand } from "./commands/tasks.js";
 
 import { registerBlocklistCommand } from "./commands/blocklist.js";
 import { registerAnalyticsCommand } from "./commands/analytics.js";
@@ -18,14 +19,14 @@ import { registerActivityCommands } from "./commands/activity.js";
 import { registerInboxPlacementCommand } from "./commands/inbox-placement.js";
 import { registerFoldersCommand, registerDomainsCommand, registerSignaturesCommand } from "./commands/org.js";
 import { registerUsersCommand, registerWorkspacesCommand, registerKeysCommand } from "./commands/admin.js";
-import { registerAuthCommand, registerBillingCommand, registerDfyCommand } from "./commands/misc.js";
+import { registerAuthCommand, registerAccountCommand, registerBillingCommand, registerDfyCommand } from "./commands/misc.js";
 
 const program = new Command();
 
 program
   .name("salesblink")
   .description("CLI for the SalesBlink cold-email outreach platform")
-  .version("0.4.0")
+  .version(VERSION)
   .option("--api-key <key>", "SalesBlink API key")
   .option("--base-url <url>", "Override API base URL")
   .option("--format <format>", "Output format: json, table, csv")
@@ -39,6 +40,8 @@ registerSequencesCommand(program);
 registerTemplatesCommand(program);
 registerSendersCommand(program);
 registerInboxCommand(program);
+registerReplyTagsCommand(program);
+registerTasksCommand(program);
 
 registerBlocklistCommand(program);
 registerAnalyticsCommand(program);
@@ -52,6 +55,7 @@ registerUsersCommand(program);
 registerWorkspacesCommand(program);
 registerKeysCommand(program);
 registerAuthCommand(program);
+registerAccountCommand(program);
 registerBillingCommand(program);
 registerDfyCommand(program);
 

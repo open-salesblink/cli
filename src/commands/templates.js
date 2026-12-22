@@ -1,6 +1,6 @@
 import { printData } from "../output.js";
 import { CliError } from "../client.js";
-import { validated, validateBody, OkResponseSchema } from "../schemas/validate.js";
+import { validated, validateBody, OkResponseSchema, AnyEnvelope } from "../schemas/validate.js";
 import { makeClient, resolveFormat, loadJson, pick, boolOpt, csvArr } from "./_helpers.js";
 import {
   TemplateCreateBody, TemplateUpdateBody, ArchiveBody,
@@ -14,7 +14,7 @@ export function registerTemplatesCommand(program) {
     .description("Get all templates")
     .usage("[--limit <n>] [--skip <n>] [--search <q>] [--folder <id>] [--type <type>] [--task-type <type>] [--include-tests] [--sort-by <field>] [--sort-type asc|desc] [--owned-by <email>]")
     .option("--limit <n>", "Page size", parseInt)
-    .option("--skip <n>", "Offset", parseInt)
+    .option("--skip <n>", "Page number, 0-based (the API skips skip x limit templates)", parseInt)
     .option("--search <q>", "Search query")
     .option("--folder <id>", "Filter by folder ID")
     .option("--type <type>", "Filter by template type")
@@ -36,7 +36,7 @@ To view the full API response, append --format json to your command.
           limit: opts.limit, skip: opts.skip, search: opts.search,
           folder: opts.folder, type: opts.type, taskType: opts.taskType,
           includeTests: boolOpt(opts.includeTests),
-          sortBy: opts.sortBy, sortType: opts.sortType,
+          sortBy: opts.sortBy, sortType: opts.sortType?.toUpperCase(), // the API sorts descending only for "DESC"
           owned_by: opts.ownedBy,
         },
       });
@@ -47,6 +47,9 @@ To view the full API response, append --format json to your command.
     .description("Get a specific template")
     .usage("--id <id>")
     .requiredOption("--id <id>", "Template ID")
+    .addHelpText("after", `
+A deleted template, or an ID that is not a template ID, returns 404.
+`)
     .action(async (opts) => {
       const client = makeClient(program);
       const data = await client.request({ path: `/templates/${opts.id}` });
@@ -156,16 +159,29 @@ Note: --from-json accepts the full request body and overrides other flags. Attac
     .usage("--id <id> --archived <bool> [--force]")
     .requiredOption("--id <id>", "Template ID")
     .requiredOption("--archived <bool>", "true to archive, false to unarchive")
-    .option("--force", "Archive even if sequences use this template")
+    .option("--force", "Archive even if a sequence uses the template")
     .addHelpText("after", `
-If sequences use this template, the API refuses to archive it (409 IN_USE) and lists
-those sequences. Nothing is changed. Archiving it anyway can break those sequences;
-re-run with --force only once that is confirmed.
+If a sequence uses the template, archiving returns 409 IN_USE with the sequence names.
+Run it again with --force after you confirm those steps should stop working until you pick another template.
 `)
     .action(async (opts) => {
       const client = makeClient(program);
-      const body = validateBody(pick({ archived: boolOpt(opts.archived), force: opts.force ? true : undefined }), ArchiveBody);
+      const body = validateBody(pick({ archived: boolOpt(opts.archived), force: opts.force }), ArchiveBody);
       const data = await client.request({ method: "PUT", path: `/templates/${opts.id}/archive`, body });
       printData(validated(data, OkResponseSchema), resolveFormat(program));
+    });
+
+  cmd.command("send-test")
+    .description("Send a template as a test email to your own address")
+    .usage("--id <id> --sender-id <id>")
+    .requiredOption("--id <id>", "Template ID")
+    .requiredOption("--sender-id <id>", "Mailbox ID to send from")
+    .addHelpText("after", `
+The test always goes to the email address of the API key's user.
+`)
+    .action(async (opts) => {
+      const client = makeClient(program);
+      const data = await client.request({ method: "POST", path: `/templates/${encodeURIComponent(opts.id)}/send-test`, body: { sender_id: opts.senderId } });
+      printData(validated(data, AnyEnvelope), resolveFormat(program));
     });
 }

@@ -1,9 +1,10 @@
 import { printData } from "../output.js";
-import { validated, validateBody, OkResponseSchema } from "../schemas/validate.js";
+import { validated, validateBody, OkResponseSchema, AnyEnvelope } from "../schemas/validate.js";
 import { makeClient, resolveFormat, loadJson, pick, boolOpt, csvArr, toTimestamp } from "./_helpers.js";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { CliError, EXIT_ERROR } from "../client.js";
 import {
   SequenceCreateBody, SequenceUpdateBody, ArchiveBody, SequenceStatusBody,
   SequenceListResponse, SequenceGetResponse, SequenceStatsResponse, SequenceCloneResponse,
@@ -20,7 +21,7 @@ export function registerSequencesCommand(program) {
     .description("Get all sequences")
     .usage("[--limit <n>] [--skip <n>] [--search <q>] [--status <status>] [--folder <id>] [--send-all] [--sort-by <field>] [--sort-type asc|desc] [--owned-by <email>]")
     .option("--limit <n>", "Page size", parseInt)
-    .option("--skip <n>", "Offset", parseInt)
+    .option("--skip <n>", "Page number, 0-based (the API skips skip x limit sequences)", parseInt)
     .option("--search <q>", "Search query")
     .option("--status <status>", "running | paused (launched, then paused) | draft (never launched) | completed | needs-attention")
     .option("--folder <id>", "Filter by folder ID")
@@ -42,7 +43,7 @@ To view the full API response, append --format json to your command.
           limit: opts.limit, skip: opts.skip, search: opts.search,
           status: opts.status, folder: opts.folder,
           sendAll: boolOpt(opts.sendAll),
-          sortBy: opts.sortBy, sortType: opts.sortType,
+          sortBy: opts.sortBy, sortType: opts.sortType?.toUpperCase(), // the API sorts descending only for "DESC"
           owned_by: opts.ownedBy,
         },
       });
@@ -63,9 +64,9 @@ To view the full API response, append --format json to your command.
     .description("Create a sequence")
     .usage("[--name <name>] [--senders <ids>] [--list-id <ids>] [--folder <folder>] [--from-json <steps-path>] [options]")
     .option("--name <name>", "Sequence name")
-    .option("--senders <ids>", "Comma-separated sender IDs or folder IDs")
+    .option("--senders <ids>", "Comma-separated mailbox IDs or mailbox folder IDs")
     .option("--list-id <ids>", "Comma-separated list IDs")
-    .option("--folder <folder>", "General folder ID to organize the sequence (must not be an email-sender folder)")
+    .option("--folder <folder>", "General folder ID to organize the sequence (must not be a mailbox folder)")
     .option("--paused <bool>", "Pause after creation (true/false). Default is true; pass false to schedule immediately")
     .option("--launch-timing-mode <mode>", "now | schedule")
     .option("--scheduled-at <date>", "ISO 8601 start date when launch-timing-mode=schedule (converted to a Unix timestamp)")
@@ -75,17 +76,17 @@ To view the full API response, append --format json to your command.
     .option("--delay-to <minutes>", "Maximum delay between emails", parseInt)
     .option("--stop-when-reply-received <bool>", "Stop sequence when a reply is received (true/false)")
     .option("--stop-when-reply-received-when <value>", "contact | contact-with-same-domain")
-    .option("--check-email-before-sending <bool>", "Send emails to the outbox for approval first (true/false)")
+    .option("--check-email-before-sending <bool>", "Hold emails in the Outbox for approval first (true/false). The API default is true")
     .option("--from-json <path>", "Read the full request body from a JSON file (overrides other flags)")
     .addHelpText("after", `
 Required (unless using --from-json for the full body):
   --name <name>              Sequence name
-  --senders <ids>            Comma-separated sender IDs or folder IDs
+  --senders <ids>            Comma-separated mailbox IDs or mailbox folder IDs
   --list-id <ids>            Comma-separated list IDs
   --from-json <path>         JSON file with the sequence steps (or full body)
 
 Common options:
-  --folder <folder>          General folder ID to organize the sequence (must not be an email-sender folder)
+  --folder <folder>          General folder ID to organize the sequence (must not be a mailbox folder)
   --paused <bool>            Pause after creation. Default is true; pass false to schedule immediately and show leads.
   --launch-timing-mode <mode> now | schedule
   --scheduled-at <date>      ISO 8601 start date when mode=schedule (converted to a Unix timestamp)
@@ -95,18 +96,21 @@ Common options:
   --delay-to <minutes>       Maximum delay between emails
   --stop-when-reply-received <bool>  Stop sequence on reply
   --stop-when-reply-received-when <value>  contact | contact-with-same-domain
-  --check-email-before-sending <bool>  Send to outbox for approval before sending
+  --check-email-before-sending <bool>  Hold emails in the Outbox for approval before sending (API default: true)
 
 Advanced options (use --from-json):
-  starred, evergreen, bounceThreshold, bouncePause, autoPause, autoTagReplies,
-  stopOnOutOfOffice, outOfOfficeWaitDays (1-90, default 7),
-  emailSendingHours, sendToOnlyVerifiedEmail, validEmail, riskyEmail, invalidEmail,
+  evergreen, bounceThreshold, bouncePause, autoPause,
+  autoTagReplies (default true; needs a plan with AI replies),
+  stopOnOutOfOffice, outOfOfficeWaitDays (whole number 1-90, default 7),
+  emailSendingHours (at least one enabled day, and each "toTime" after its "fromTime"),
+  sendToOnlyVerifiedEmail, validEmail, riskyEmail, invalidEmail,
   checkEmailOpen, checkEmailClick, checkEmailReply, plainText, auto_reply, matchProvider,
   skip_esg, bcc
+  Update only: starred (create ignores it).
 
 Examples:
-  salesblink sequences create --name "Campaign" --senders sender-id --list-id list-id --from-json steps.json
-  salesblink sequences create --name "Campaign" --senders sender-id --list-id list-id --from-json steps.json --paused false
+  salesblink sequences create --name "Campaign" --senders mailbox-id --list-id list-id --from-json steps.json
+  salesblink sequences create --name "Campaign" --senders mailbox-id --list-id list-id --from-json steps.json --paused false
   salesblink sequences create --from-json full-body.json
 
 JSON file for steps (--from-json):
@@ -126,7 +130,7 @@ Email steps accept an optional "send_as": "new" | "followup".
 JSON file for full request body (--from-json):
   {
     "name": "string",
-    "senders": "sender-id-1,sender-id-2",
+    "senders": "mailbox-id-1,mailbox-id-2",
     "lists": ["list-id"],
     "steps": [
       { "type": "email", "template_id": "template-id" },
@@ -141,7 +145,7 @@ JSON file for full request body (--from-json):
   }
 
 Note: JSON keys must match the API field names (camelCase), e.g. checkEmailBeforeSending, not check-email-before-sending.
-Note: The API creates sequences paused by default. Contacts are only scheduled and the lead count is populated when paused is false (or after unpausing via sequences update). When --from-json is used, CLI flags override the corresponding JSON fields. For scheduled sequences with paused=false and no explicit checkEmailBeforeSending, the CLI defaults it to false so emails send directly.
+Note: The API creates sequences paused by default, and a sequence that was never launched is a draft. Contacts are only scheduled and the lead count is populated when paused is false (or after unpausing via sequences update). When --from-json is used, CLI flags override the corresponding JSON fields. For scheduled sequences with paused=false and no explicit checkEmailBeforeSending, the CLI defaults it to false so emails send directly.
 `)
     .action(async (opts) => {
       const client = makeClient(program);
@@ -182,7 +186,7 @@ Note: The API creates sequences paused by default. Contacts are only scheduled a
     .requiredOption("--id <id>", "Sequence ID")
     .option("--paused <bool>", "Pause/resume (true/false)")
     .option("--name <name>", "Sequence name")
-    .option("--senders <ids>", "Comma-separated sender IDs or folder IDs")
+    .option("--senders <ids>", "Comma-separated mailbox IDs or mailbox folder IDs")
     .option("--list-id <ids>", "Comma-separated list IDs")
     .option("--folder <folder>", "General folder ID to move the sequence into (omit or pass empty string to remove from folder)")
     .option("--launch-timing-mode <mode>", "now | schedule")
@@ -193,7 +197,8 @@ Note: The API creates sequences paused by default. Contacts are only scheduled a
     .option("--delay-to <minutes>", "Maximum delay between emails", parseInt)
     .option("--stop-when-reply-received <bool>", "Stop sequence on reply (true/false)")
     .option("--stop-when-reply-received-when <value>", "contact | contact-with-same-domain")
-    .option("--check-email-before-sending <bool>", "Send to outbox for approval before sending (true/false)")
+    .option("--check-email-before-sending <bool>", "Hold emails in the Outbox for approval before sending (true/false)")
+    .option("--force", "With steps in --from-json: replace a sequence that has branches")
     .option("--from-json <path>", "Read request body from JSON file")
     .addHelpText("after", `
 Required:
@@ -202,7 +207,7 @@ Required:
 Options:
   --paused <bool>            Pause/resume (true/false). Unpausing schedules contacts and populates the lead count.
   --name <name>              Sequence name
-  --senders <ids>            Comma-separated sender IDs or folder IDs
+  --senders <ids>            Comma-separated mailbox IDs or mailbox folder IDs
   --list-id <ids>            Comma-separated list IDs
   --folder <folder>          General folder ID to move the sequence into (omit or pass empty string to remove from folder)
   --launch-timing-mode <mode> now | schedule
@@ -213,10 +218,16 @@ Options:
   --delay-to <minutes>       Maximum delay between emails
   --stop-when-reply-received <bool>  Stop sequence on reply
   --stop-when-reply-received-when <value>  contact | contact-with-same-domain
-  --check-email-before-sending <bool>  Send to outbox for approval before sending
+  --check-email-before-sending <bool>  Hold emails in the Outbox for approval before sending
   --from-json <path>         JSON file with any sequence fields
 
 Note: --from-json loads the base request body. Any CLI flags you also pass will override the corresponding JSON fields.
+A completed sequence only accepts starred, archived, folder and paused (403 otherwise).
+
+Steps and branches: "steps" rewrites the sequence as a plain chain of emails and delays. If it has branches,
+Wait-until steps, tasks or actions, the API returns 409 FLOWCHART_BRANCHED. --force erases them. To change a
+branching sequence, send "flowchart" ({ nodes, edges }) with the "revision" from \`salesblink sequences get\`.
+A stale revision returns 409 SEQUENCE_CHANGED.
 `)
         .action(async (opts) => {
       const client = makeClient(program);
@@ -236,6 +247,7 @@ Note: --from-json loads the base request body. Any CLI flags you also pass will 
         stopWhenReplyRecieved: boolOpt(opts.stopWhenReplyReceived),
         stopWhenReplyRecievedWhen: opts.stopWhenReplyReceivedWhen,
         checkEmailBeforeSending: boolOpt(opts.checkEmailBeforeSending),
+        force: opts.force,
       });
       const raw = { ...fromJson, ...fromFlags };
       if (raw.scheduledAt !== undefined) raw.scheduledAt = toTimestamp(raw.scheduledAt);
@@ -272,7 +284,7 @@ Note: --from-json loads the base request body. Any CLI flags you also pass will 
     .requiredOption("--id <id>", "Sequence ID")
     .option("--from <date>", "Start date (ignored by the API, accepted for compatibility)")
     .option("--to <date>", "End date (ignored by the API, accepted for compatibility)")
-    .option("--sender <email>", "Filter by sender (ignored by the API, accepted for compatibility)")
+    .option("--sender <email>", "Filter by mailbox (ignored by the API, accepted for compatibility)")
     .action(async (opts) => {
       const client = makeClient(program);
       const data = await client.request({
@@ -285,23 +297,46 @@ Note: --from-json loads the base request body. Any CLI flags you also pass will 
 
   cmd.command("export")
     .description("Export sequence leads as CSV to the Downloads folder")
-    .usage("--id <id> [--limit <n>] [--output <path>]")
+    .usage("--id <id> [--limit <n>] [--cursor <c> | --all] [--output <path>]")
     .requiredOption("--id <id>", "Sequence ID")
-    .option("--limit <n>", "Max leads to export (default 10000, max 50000)", parseInt)
+    .option("--limit <n>", "Max leads per page (default 10000, max 50000)", parseInt)
+    .option("--cursor <c>", "Start at this page: the next-page cursor printed by the previous export")
+    .option("--all", "Follow every page and save all the sequence's leads in one file")
     .option("--output <path>", "Override output file path")
     .action(async (opts) => {
+      if (opts.all && opts.cursor) throw new CliError("Use --cursor or --all, not both", EXIT_ERROR);
       const client = makeClient(program);
-      const csv = await client.request({
+      const fetchPage = (cursor) => client.request({
         path: `/sequences/${opts.id}/export`,
-        params: { limit: opts.limit },
+        params: { limit: opts.limit, cursor },
         rawText: true,
+        withHeaders: true,
       });
+      let page = await fetchPage(opts.cursor);
+      let csv = page.text;
+      let next = page.headers.get("x-next-cursor");
+      const total = page.headers.get("x-total-count");
+      while (opts.all && next) {
+        page = await fetchPage(next);
+        // every page starts with a BOM and the header row: keep only the first file's
+        const body = page.text.replace(/^﻿/, "");
+        const nl = body.indexOf("\n");
+        csv += nl === -1 ? "" : body.slice(nl + 1);
+        next = page.headers.get("x-next-cursor");
+      }
       const downloadsDir = join(homedir(), "Downloads");
       mkdirSync(downloadsDir, { recursive: true });
       const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
       const filename = opts.output || join(downloadsDir, `salesblink-sequence-${opts.id}-${timestamp}.csv`);
       writeFileSync(filename, csv, "utf-8");
       process.stderr.write(`CSV saved to: ${filename}\n`);
+      if (total) process.stderr.write(`Leads in sequence: ${total}\n`);
+      if (next) {
+        process.stderr.write(
+          `More leads remain. Next page: salesblink sequences export --id ${opts.id} --cursor ${next}` +
+          `${opts.limit ? ` --limit ${opts.limit}` : ""} (or use --all)\n`,
+        );
+      }
     });
 
   cmd.command("status")
@@ -357,4 +392,37 @@ Note: --from-json loads the base request body. Any CLI flags you also pass will 
       printData(validated(data, LeadUnsubscribeResponse), resolveFormat(program));
     });
 
+
+  cmd.command("step-stats")
+    .description("Get results per email step, and per template for A/B tests")
+    .usage("--id <id>")
+    .requiredOption("--id <id>", "Sequence ID")
+    .action(async (opts) => {
+      const client = makeClient(program);
+      const data = await client.request({ path: `/sequences/${encodeURIComponent(opts.id)}/steps/stats` });
+      printData(validated(data, AnyEnvelope), resolveFormat(program));
+    });
+
+  cmd.command("sender-conflicts")
+    .description("List the mailboxes of a sequence that other running sequences also use")
+    .usage("--id <id>")
+    .requiredOption("--id <id>", "Sequence ID")
+    .action(async (opts) => {
+      const client = makeClient(program);
+      const data = await client.request({ path: `/sequences/${encodeURIComponent(opts.id)}/sender-conflicts` });
+      printData(validated(data, AnyEnvelope), resolveFormat(program));
+    });
+
+  cmd.command("retry-scheduling")
+    .description("Queue another attempt for a sequence whose scheduling failed")
+    .usage("--id <id>")
+    .requiredOption("--id <id>", "Sequence ID")
+    .addHelpText("after", `
+Returns 409 when the sequence has no failed scheduling to retry. See scheduling_error in sequences get.
+`)
+    .action(async (opts) => {
+      const client = makeClient(program);
+      const data = await client.request({ method: "POST", path: `/sequences/${encodeURIComponent(opts.id)}/retry-scheduling` });
+      printData(validated(data, AnyEnvelope), resolveFormat(program));
+    });
 }

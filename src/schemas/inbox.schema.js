@@ -1,8 +1,20 @@
 import { z } from "zod";
 import { Envelope, AnyEnvelope } from "./validate.js";
 
+// The built-in reply tags. PATCH /inbox/:messageId also accepts a custom tag id (c-...) of the workspace.
+export const REPLY_TAGS = [
+  "interested",
+  "not-interested",
+  "automatic-response",
+  "meeting-request",
+  "out-of-office",
+  "do-not-contact",
+  "wrong-person",
+  "closed",
+];
+
 export const InboxUpdateBody = z
-  .object({ unread: z.boolean().optional(), outcome: z.string().optional() })
+  .object({ unread: z.boolean().optional(), outcome: z.string().max(42).optional() })
   .passthrough();
 
 export const InboxReplyBody = z
@@ -23,6 +35,25 @@ export const InboxForwardBody = z
   })
   .passthrough();
 
+
+export const InboxPreviewBody = z.object({
+  mode: z.enum(["reply", "forward"]),
+  email: z.string().optional(),
+  cc: z.string().optional(),
+  bcc: z.string().optional(),
+});
+
+export const REPLY_TAG_COLORS = ["gray", "green", "orange", "red", "blue", "yellow"];
+
+export const ReplyTagCreateBody = z.object({
+  name: z.string().min(1).max(30),
+  color: z.enum(REPLY_TAG_COLORS),
+  description: z.string().min(10).max(200),
+});
+
+export const ReplyTagUpdateBody = ReplyTagCreateBody.partial().refine((b) => Object.keys(b).length > 0, {
+  message: "Send at least one of name, color or description",
+});
 
 export const ThreadSchema = z
   .object({

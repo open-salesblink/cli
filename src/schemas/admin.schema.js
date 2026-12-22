@@ -28,8 +28,9 @@ export const UsersListResponse = Envelope(z.array(UserSchema));
 export const UserGetResponse = Envelope(UserSchema);
 export const UserMutateResponse = AnyEnvelope;
 
-export const WorkspaceCreateBody = z.object({ name: z.string() }).passthrough();
-export const WorkspaceUpdateBody = z.object({ name: z.string() }).passthrough();
+const workspaceName = z.string().refine((v) => v.trim().length >= 4, "name must be at least 4 characters");
+export const WorkspaceCreateBody = z.object({ name: workspaceName }).passthrough();
+export const WorkspaceUpdateBody = z.object({ name: workspaceName }).passthrough();
 export const WorkspaceSchema = z.object({ id: z.string().optional(), name: z.string().optional() }).passthrough();
 export const WorkspacesListResponse = Envelope(z.array(WorkspaceSchema));
 export const WorkspaceMutateResponse = AnyEnvelope;

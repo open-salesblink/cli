@@ -67,6 +67,25 @@ test("401 throws EXIT_AUTH and masks the API key", async () => {
     assert.equal(err.exitCode, EXIT_AUTH);
     assert.ok(!err.message.includes(API_KEY), "full key must not leak into the error");
     assert.match(err.message, /\*\*\*\*cdef/); // only last 4 chars shown
+    assert.match(err.message, /^Authentication failed.*Check your API key/);
+    return true;
+  });
+  routeHandler = () => ({ status: 200, body: { success: true } });
+});
+
+test("403 reports the server's reason and does not blame the API key", async () => {
+  routeHandler = () => ({
+    status: 403,
+    body: { success: false, message: 'This API key does not have the "sequences.write" scope.', code: "INSUFFICIENT_SCOPE" },
+  });
+  const client = new SalesBlinkClient(API_KEY, baseUrl);
+  await assert.rejects(() => client.request({ path: "/sequences" }), (err) => {
+    assert.equal(err.exitCode, EXIT_AUTH);
+    assert.match(err.message, /^Forbidden \(403\)/);
+    assert.match(err.message, /does not have the .*sequences\.write.* scope/);
+    assert.match(err.message, /INSUFFICIENT_SCOPE/);
+    assert.ok(!/Check your API key/.test(err.message));
+    assert.ok(!err.message.includes(API_KEY), "full key must not leak into the error");
     return true;
   });
   routeHandler = () => ({ status: 200, body: { success: true } });
@@ -98,6 +117,24 @@ test("429 with --retry retries and eventually succeeds", async () => {
   const result = await client.request({ path: "/lists" });
   assert.equal(calls, 2);
   assert.deepEqual(result.data, [{ id: "1" }]);
+  routeHandler = () => ({ status: 200, body: { success: true } });
+});
+
+test("429 without a Retry-After header says an unknown time, not 'unknowns'", async () => {
+  routeHandler = () => ({ status: 429, body: {} });
+  const client = new SalesBlinkClient(API_KEY, baseUrl, false);
+  await assert.rejects(() => client.request({ path: "/lists" }), (err) => {
+    assert.equal(err.exitCode, EXIT_RATE_LIMITED);
+    assert.match(err.message, /Retry after an unknown time\./);
+    return true;
+  });
+  routeHandler = () => ({ status: 200, body: { success: true } });
+});
+
+test("429 with a Retry-After header shows the seconds", async () => {
+  routeHandler = () => ({ status: 429, headers: { "retry-after": "30" }, body: {} });
+  const client = new SalesBlinkClient(API_KEY, baseUrl, false);
+  await assert.rejects(() => client.request({ path: "/lists" }), /Retry after 30s\./);
   routeHandler = () => ({ status: 200, body: { success: true } });
 });
 

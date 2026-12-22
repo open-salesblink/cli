@@ -25,7 +25,7 @@ export function registerAnalyticsCommand(program) {
     .usage("[--from <date>] [--to <date>] [--timezone <tz>]")
     .option("--from <date>", "Start date (ISO 8601 or timestamp)")
     .option("--to <date>", "End date (ISO 8601 or timestamp)")
-    .option("--timezone <tz>", "IANA timezone")
+    .option("--timezone <tz>", "IANA timezone (default UTC; an invalid name falls back to UTC)")
     .action(async (opts) => {
       const client = makeClient(program);
       const data = await client.request({
@@ -40,7 +40,7 @@ export function registerAnalyticsCommand(program) {
     .usage("[--from <date>] [--to <date>] [--limit <n>] [--skip <n>]")
     .option("--from <date>", "Start date (ISO 8601 or timestamp)")
     .option("--to <date>", "End date (ISO 8601 or timestamp)")
-    .option("--limit <n>", "Page size", parseInt)
+    .option("--limit <n>", "Page size (default 100, maximum 500)", parseInt)
     .option("--skip <n>", "Offset", parseInt)
     .action(async (opts) => {
       const client = makeClient(program);
@@ -56,7 +56,7 @@ export function registerAnalyticsCommand(program) {
     .usage("[--from <date>] [--to <date>] [--limit <n>] [--skip <n>]")
     .option("--from <date>", "Start date (ISO 8601 or timestamp)")
     .option("--to <date>", "End date (ISO 8601 or timestamp)")
-    .option("--limit <n>", "Page size", parseInt)
+    .option("--limit <n>", "Page size (default 100, maximum 500)", parseInt)
     .option("--skip <n>", "Offset", parseInt)
     .action(async (opts) => {
       const client = makeClient(program);
