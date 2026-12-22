@@ -12,7 +12,7 @@
   ],
   "scripts": {
     "start": "node src/index.js",
-    "check": "node --check src/index.js && for f in $(find src -name '*.js'); do node --check \"$f\" || exit 1; done",
+    "check": "node scripts/check.cjs",
     "pkg": "pkg src/index.js --compress GZip",
     "pkg:all": "pkg src/index.js --compress GZip -t node22-macos-arm64,node22-macos-x64,node22-linux-x64,node22-win-x64 --out-path release/",
     "test": "node --test"

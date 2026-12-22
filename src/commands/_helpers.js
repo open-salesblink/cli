@@ -44,16 +44,32 @@ export function pick(obj) {
   return out;
 }
 
-/** Parse a boolean-ish string option (for query params). */
-/** Convert an ISO 8601 date string to a Unix timestamp in milliseconds. */
+/** Convert an ISO 8601 date string, or Unix milliseconds, to a Unix timestamp in milliseconds. */
 export function toTimestamp(v) {
   if (v === undefined || v === null) return undefined;
   if (typeof v === "number") return v;
+  if (/^\d+$/.test(String(v).trim())) return Number(String(v).trim());
   const d = new Date(v);
   if (isNaN(d.getTime())) throw new CliError(`Invalid date: ${v}`, EXIT_ERROR);
   return d.getTime();
 }
 
+/** Convert an ISO 8601 date or Unix milliseconds to an ISO 8601 string (for APIs that take a date). */
+export function toIsoDate(v, label = "date") {
+  if (v === undefined || v === null || v === "") return undefined;
+  const s = String(v).trim();
+  const d = /^\d+$/.test(s) ? new Date(Number(s)) : new Date(s);
+  if (isNaN(d.getTime())) throw new CliError(`Invalid ${label}: ${v} (use an ISO 8601 date or Unix milliseconds)`, EXIT_ERROR);
+  return d.toISOString();
+}
+
+/** Quote a value for a copy-pasteable shell command, when it needs quoting. */
+export function shellQuote(v) {
+  const s = String(v);
+  return /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
+}
+
+/** Parse a boolean-ish string option (for query params). */
 export function boolOpt(v) {
   if (v === undefined || v === null) return undefined;
   if (typeof v === "boolean") return v;

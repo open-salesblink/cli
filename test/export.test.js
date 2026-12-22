@@ -24,7 +24,16 @@ before(async () => {
   server = createServer((req, res) => {
     const url = new URL(req.url, "http://x");
     seen.push(url.pathname + url.search);
-    const page = PAGES[url.searchParams.get("cursor") ?? ""];
+    const cursor = url.searchParams.get("cursor") ?? "";
+    // /sequences/loop/: the API hands back a cursor it gave before. /sequences/endless/: a new cursor every time.
+    // /sequences/odd/: a cursor that needs shell quoting.
+    const page = url.pathname.includes("/loop/")
+      ? { body: "\uFEFFemail\na@x.co\n", next: cursor === "k2" ? "k1" : cursor === "k1" ? "k2" : "k1" }
+      : url.pathname.includes("/endless/")
+        ? { body: "\uFEFFemail\na@x.co\n", next: `n${seen.length}` }
+        : url.pathname.includes("/odd/")
+          ? { body: "\uFEFFemail\na@x.co\n", next: "it's a&b" }
+          : PAGES[cursor];
     const headers = { "content-type": "text/csv; charset=utf-8", "x-total-count": "3" };
     if (page.next) headers["x-next-cursor"] = page.next;
     res.writeHead(200, headers);
@@ -82,4 +91,26 @@ test("sequences export refuses --cursor with --all before any request", async ()
   assert.notEqual(r.status, 0);
   assert.equal(r.requests.length, 0);
   assert.match(r.stderr, /--cursor or --all/);
+});
+
+test("sequences export --all stops when the API repeats a cursor, and saves nothing", async () => {
+  const r = await run(["--id", "loop", "--all"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /returned the cursor k1 twice/);
+  assert.equal(r.csv, null);
+  assert.deepEqual(r.requests, ["/sequences/loop/export", "/sequences/loop/export?cursor=k1", "/sequences/loop/export?cursor=k2"]);
+});
+
+test("sequences export --all stops after 1000 pages", async () => {
+  const r = await run(["--id", "endless", "--all"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /after 1000 pages/);
+  assert.equal(r.requests.length, 1000);
+  assert.equal(r.csv, null);
+});
+
+test("sequences export quotes a next-page cursor that needs it", async () => {
+  const r = await run(["--id", "odd"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /--cursor 'it'\\''s a&b'/);
 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { csvArr, pick, toTimestamp, boolOpt, requireConfirm, loadJson } from "../src/commands/_helpers.js";
+import { csvArr, pick, toTimestamp, toIsoDate, shellQuote, boolOpt, requireConfirm, loadJson } from "../src/commands/_helpers.js";
 import { CliError } from "../src/client.js";
 
 test("csvArr splits, trims, and drops empties", () => {
@@ -62,4 +62,24 @@ test("loadJson throws CliError on missing or invalid files", () => {
   const bad = join(dir, "bad.json");
   writeFileSync(bad, "{ not json");
   assert.throws(() => loadJson(bad), (err) => err instanceof CliError && /Failed to read JSON/.test(err.message));
+});
+
+test("toTimestamp takes Unix milliseconds given as digits, as the help promises", () => {
+  assert.equal(toTimestamp("1700000000000"), 1700000000000);
+  assert.equal(toTimestamp(" 0 "), 0);
+});
+
+test("toIsoDate sends ISO strings for ISO and Unix ms input and refuses junk", () => {
+  assert.equal(toIsoDate(undefined), undefined);
+  assert.equal(toIsoDate("2026-12-20"), "2026-12-20T00:00:00.000Z");
+  assert.equal(toIsoDate("1766300000000"), new Date(1766300000000).toISOString());
+  assert.equal(toIsoDate("2026-12-20T10:00:00+05:30"), "2026-12-20T04:30:00.000Z");
+  assert.throws(() => toIsoDate("soon", "--from"), (err) => err instanceof CliError && /Invalid --from/.test(err.message));
+});
+
+test("shellQuote leaves plain values alone and quotes the rest", () => {
+  assert.equal(shellQuote("abc-123_x.y/z"), "abc-123_x.y/z");
+  assert.equal(shellQuote("2026-12-20T00:00:00.000Z"), "2026-12-20T00:00:00.000Z");
+  assert.equal(shellQuote("a b"), "'a b'");
+  assert.equal(shellQuote("it's"), "'it'\\''s'");
 });

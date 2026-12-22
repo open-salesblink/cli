@@ -1,6 +1,6 @@
 import { printData } from "../output.js";
 import { validated, validateBody, OkResponseSchema, AnyEnvelope } from "../schemas/validate.js";
-import { makeClient, resolveFormat, loadJson, pick, boolOpt, csvArr, toTimestamp } from "./_helpers.js";
+import { makeClient, resolveFormat, loadJson, pick, boolOpt, csvArr, toTimestamp, shellQuote } from "./_helpers.js";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -13,6 +13,9 @@ import {
 import {
   LeadActivityResponse, LeadSequenceMessagesResponse, LeadUnsubscribeResponse,
 } from "../schemas/leads.schema.js";
+
+// sequences export --all: at most this many pages in one run (10000 leads a page by default)
+const MAX_EXPORT_PAGES = 1000;
 
 export function registerSequencesCommand(program) {
   const cmd = program.command("sequences").description("Manage email sequences (campaigns)");
@@ -316,10 +319,21 @@ A stale revision returns 409 SEQUENCE_CHANGED.
       let csv = page.text;
       let next = page.headers.get("x-next-cursor");
       const total = page.headers.get("x-total-count");
+      // a server that hands back a cursor it already gave (or never stops) would loop forever
+      const seen = new Set(opts.cursor ? [opts.cursor] : []);
+      let pages = 1;
       while (opts.all && next) {
+        if (seen.has(next)) {
+          throw new CliError(`Export stopped: the API returned the cursor ${shellQuote(next)} twice. Nothing was saved.`, EXIT_ERROR);
+        }
+        if (pages >= MAX_EXPORT_PAGES) {
+          throw new CliError(`Export stopped after ${MAX_EXPORT_PAGES} pages. Nothing was saved. Use a larger --limit, or --cursor to export page by page.`, EXIT_ERROR);
+        }
+        seen.add(next);
+        pages++;
         page = await fetchPage(next);
         // every page starts with a BOM and the header row: keep only the first file's
-        const body = page.text.replace(/^﻿/, "");
+        const body = page.text.replace(/^\uFEFF/, "");
         const nl = body.indexOf("\n");
         csv += nl === -1 ? "" : body.slice(nl + 1);
         next = page.headers.get("x-next-cursor");
@@ -333,7 +347,7 @@ A stale revision returns 409 SEQUENCE_CHANGED.
       if (total) process.stderr.write(`Leads in sequence: ${total}\n`);
       if (next) {
         process.stderr.write(
-          `More leads remain. Next page: salesblink sequences export --id ${opts.id} --cursor ${next}` +
+          `More leads remain. Next page: salesblink sequences export --id ${shellQuote(opts.id)} --cursor ${shellQuote(next)}` +
           `${opts.limit ? ` --limit ${opts.limit}` : ""} (or use --all)\n`,
         );
       }
