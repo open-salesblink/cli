@@ -112,7 +112,19 @@ export class SalesBlinkClient {
       // (INSUFFICIENT_SCOPE), plan limits and blocklisted reply/forward recipients.
       if (response.status === 403) {
         const text = await response.text().catch(() => "");
-        throw new CliError(`Forbidden (403): ${text || response.statusText}`, EXIT_AUTH);
+        let hint = "";
+        // webhooks that can send lead data also need leads.read: say so, the server text alone names only the scope
+        if (/^\/webhooks(\/|$)/.test(path)) {
+          try {
+            const err = JSON.parse(text);
+            if (err?.code === "INSUFFICIENT_SCOPE" && err?.required_scope === "leads.read") {
+              hint = "\nWebhook changes that can send lead data (create, resume, or changing the URL, events, targets, filters or headers) also need leads.read (or leads.write) on the API key.";
+            }
+          } catch {
+            // not JSON: show the raw text only
+          }
+        }
+        throw new CliError(`Forbidden (403): ${text || response.statusText}${hint}`, EXIT_AUTH);
       }
 
       if (response.status === 404) {

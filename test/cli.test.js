@@ -110,7 +110,7 @@ test("every documented command group appears in --help", () => {
     "blocklist", "analytics", "inbox-placement", "sent", "opens", "clicks",
     "replies", "reports", "folders", "domains", "signatures", "users",
     "workspaces", "keys", "auth", "billing", "dfy",
-    "reply-tags", "tasks", "account",
+    "reply-tags", "tasks", "account", "webhooks",
   ]) {
     assert.match(stdout, new RegExp(`\\b${group}\\b`), `missing command group: ${group}`);
   }

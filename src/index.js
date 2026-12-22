@@ -11,6 +11,7 @@ import { registerTemplatesCommand } from "./commands/templates.js";
 import { registerSendersCommand } from "./commands/senders.js";
 import { registerInboxCommand, registerReplyTagsCommand } from "./commands/inbox.js";
 import { registerTasksCommand } from "./commands/tasks.js";
+import { registerWebhooksCommand } from "./commands/webhooks.js";
 
 import { registerBlocklistCommand } from "./commands/blocklist.js";
 import { registerAnalyticsCommand } from "./commands/analytics.js";
@@ -42,6 +43,7 @@ registerSendersCommand(program);
 registerInboxCommand(program);
 registerReplyTagsCommand(program);
 registerTasksCommand(program);
+registerWebhooksCommand(program);
 
 registerBlocklistCommand(program);
 registerAnalyticsCommand(program);

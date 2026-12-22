@@ -180,3 +180,41 @@ test("other 409s do not suggest --force", async () => {
     return true;
   });
 });
+
+test("403 for leads.read on a /webhooks path adds the leads.read hint after the server text", async () => {
+  const body = { success: false, code: "INSUFFICIENT_SCOPE", required_scope: "leads.read", message: "This API key lacks the leads.read scope" };
+  routeHandler = () => ({ status: 403, body });
+  const client = new SalesBlinkClient(API_KEY, baseUrl);
+  await assert.rejects(() => client.request({ method: "POST", path: "/webhooks", body: {} }), (err) => {
+    assert.equal(err.exitCode, EXIT_AUTH);
+    assert.match(err.message, /^Forbidden \(403\): \{/);
+    assert.match(err.message, /\nWebhook changes that can send lead data .* also need leads\.read \(or leads\.write\)/);
+    assert.doesNotMatch(err.message, /Check your API key/);
+    return true;
+  });
+  await assert.rejects(() => client.request({ method: "PATCH", path: "/webhooks/w1", body: { active: true } }), /also need leads\.read/);
+  // the same body anywhere else: no webhook hint
+  await assert.rejects(() => client.request({ path: "/leads" }), (err) => {
+    assert.match(err.message, /^Forbidden \(403\)/);
+    assert.doesNotMatch(err.message, /Webhook changes/);
+    return true;
+  });
+  // another scope on /webhooks: no hint
+  routeHandler = () => ({ status: 403, body: { ...body, required_scope: "webhooks.write" } });
+  await assert.rejects(() => client.request({ method: "POST", path: "/webhooks", body: {} }), (err) => {
+    assert.doesNotMatch(err.message, /Webhook changes/);
+    return true;
+  });
+  routeHandler = () => ({ status: 200, body: { success: true } });
+});
+
+test("402 plan errors are reported as API errors, exit code 1", async () => {
+  routeHandler = () => ({ status: 402, body: { success: false, code: "PLAN_UPGRADE_REQUIRED", message: "Upgrade" } });
+  const client = new SalesBlinkClient(API_KEY, baseUrl);
+  await assert.rejects(() => client.request({ method: "POST", path: "/webhooks", body: {} }), (err) => {
+    assert.equal(err.exitCode, 1);
+    assert.match(err.message, /^API error 402: .*PLAN_UPGRADE_REQUIRED/);
+    return true;
+  });
+  routeHandler = () => ({ status: 200, body: { success: true } });
+});
