@@ -124,9 +124,18 @@ Pass `--retry` to automatically back off and retry on HTTP 429 with exponential 
 salesblink --retry sequences list
 ```
 
+## Upgrading to 0.5.0
+
+0.5.0 adds the `webhooks` commands and the newer API endpoints (tasks, reply tags, account usage, mailbox details and more), and the dashboard's "mailbox" naming (`salesblink mailboxes` is an alias of `senders`). A few things behave differently; see [CHANGELOG.md](CHANGELOG.md) for the full list:
+
+- A true/false option with any other value (`--archived flase`) now fails with exit code 1 instead of being ignored.
+- `--sort-type asc|desc` is sent upper-case, so `desc` really sorts descending (0.4 sorted ascending).
+- `leads add` needs `--from-json`; values in the file win over flags.
+- Request bodies are checked against the API's limits before sending (warmup and sequence limits, outcome length, workspace name length, and more).
+
 ## Command Reference
 
-Date options accept either a **Unix timestamp in milliseconds** or an **ISO 8601 datetime string** (e.g. `2026-07-22T14:17:00-04:00`); the CLI converts ISO strings to milliseconds before sending.
+Date options accept either a **Unix timestamp in milliseconds** or an **ISO 8601 datetime string** (e.g. `2026-07-22T14:17:00-04:00`); the CLI converts ISO strings to milliseconds before sending. The `webhooks` date options take the same input and send ISO strings.
 
 `--limit` is capped at 100 on list commands (500 on `sequences leads`, `leads sequence-leads`, `analytics lead-stats` and `analytics mailbox-stats`). What `--skip` means depends on the endpoint:
 
@@ -279,6 +288,37 @@ salesblink tasks approve --ids ID1,ID2 [--mode schedule|now]
 ```
 
 `--status review` lists the emails waiting in the Outbox for approval. `tasks approve` approves them, up to 200 per request. AI-personalized emails are skipped (`personalized`): approve those one at a time in the Outbox.
+
+### webhooks (outbound events to your URL)
+
+Send events such as replies, bounces, unsubscribes, booked meetings and mailbox problems to your own HTTPS endpoint as they happen.
+
+```
+salesblink webhooks events                                     # event names, groups and presets
+salesblink webhooks list [--scope account|user|sequence|agency] [--sequence-id ID] [--user-id ID] [--active true|false] [--limit N] [--skip N]
+salesblink webhooks get --id ID
+salesblink webhooks create --url https://example.com/hook --events email.replied,email.bounced [--name NAME] [--scope SCOPE] [--sequence-ids IDS] [--folder-id ID] [--user-id ID] [--rate-limit N] [--inactive] [--from-json webhook.json]
+salesblink webhooks update --id ID [--name NAME] [--url URL] [--events A,B|*] [--rate-limit N|none] [--from-json PATH]
+salesblink webhooks pause --id ID
+salesblink webhooks resume --id ID
+salesblink webhooks delete --id ID --confirm
+salesblink webhooks test --id ID --event email.replied        # exits 1 if your endpoint did not accept it
+salesblink webhooks rotate-secret --id ID --confirm
+salesblink webhooks deliveries --id ID [--status pending|processing|delivered|failed] [--event NAME] [--lead-email EMAIL]
+salesblink webhooks resend --id ID --delivery-id ID --confirm
+salesblink webhooks resend-failed --id ID [--since DATE] --confirm
+salesblink webhooks replay --id ID [--from DATE] [--to DATE] [--status failed|delivered|all] [--batch-id ID] --confirm
+salesblink webhooks stats --id ID [--days 1-7]
+salesblink webhooks history --id ID [--limit N] [--skip N]
+```
+
+- **Signing secret:** `create` and `rotate-secret` return the webhook's `whsec_...` secret **once**; the API can't show it again. In table output the CLI prints it on its own line (`Signing secret (shown only once, store it now): ...`), in CSV it is the `secret` column, and in JSON it is `data.secret`. Store it in your receiver's secret store. After `rotate-secret` the old secret keeps working for 24 hours, and deliveries carry signatures for both.
+- **Scopes:** `webhooks.read` to list and read, `webhooks.write` to change. Creating, resuming, or changing the URL, events, targets, filters, headers or payload options also needs `leads.read` (or `leads.write`), because a webhook sends lead data. Renaming, pausing (`pause`), rate limits and neutral headers need only `webhooks.write`. Without `leads.read`, `deliveries` leaves out payloads and lead emails.
+- **Plans:** create, test, rotate-secret, resume, resend, resend-failed and replay need a plan with integrations; free and Starter plans get `402 PLAN_UPGRADE_REQUIRED` (exit code 1). Listing, reading, pausing, renaming and deleting work on every plan.
+- **Events:** pass names from `webhooks events`, comma-separated, or `*` for all. The API checks them, so new events work without a CLI update.
+- **Filters and custom headers** go in `--from-json` (for example `{"filters": {"first_reply_only": true}, "headers": [{"name": "Authorization", "value": "Bearer ..."}]}`). Flags given as well override the file's fields. `update` never sends `scope` from flags; the scope of a webhook can't be changed.
+- **Replay:** each call queues up to 1000 deliveries. When more match, the CLI prints the next command to run (with `--batch-id`); `replay` and `resend-failed` share a limit of 1 call a minute per webhook. Webhook dates (`--since`, `--from`, `--to`) take ISO 8601 or Unix milliseconds and are sent as ISO strings. Deliveries, stats and history are kept for 7 days.
+- **Limits:** 100 webhooks per workspace, HTTPS URLs only, 5 test events a minute per workspace.
 
 ### inbox-placement (deliverability tests)
 
@@ -469,7 +509,7 @@ Nightly lead export:
 | Code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | General error (bad input, validation failure, API error) |
+| `1` | General error (bad input, validation failure, API error, a `webhooks test` your endpoint did not accept) |
 | `2` | Authentication or permission failure (missing or invalid API key, a key without the needed scope, or another 403) |
 | `3` | Resource not found (404) |
 | `4` | Rate limited (429) — re-run with `--retry` |
