@@ -20,6 +20,14 @@ jobs:
           registry-url: https://registry.npmjs.org
           cache: npm
 
+      - name: Tag must match package.json version
+        run: |
+          PKG="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME#v}" != "$PKG" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $PKG"
+            exit 1
+          fi
+
       - run: npm ci
       - run: npm run check
       - run: npm test
