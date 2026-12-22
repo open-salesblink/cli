@@ -9,7 +9,7 @@
   - `delete`, `rotate-secret`, `resend`, `resend-failed` and `replay` need `--confirm`.
   - `test` exits 1 when your endpoint did not accept the sample event.
   - `replay` queues one batch per call and prints the command for the next batch (`--batch-id`).
-  - Webhooks need a plan with integrations for create, test, rotate-secret, resume, resend, resend-failed and replay (free and Starter plans get `402 PLAN_UPGRADE_REQUIRED`).
+  - Webhooks need a plan with integrations for create, test, rotate-secret, resume, resend, resend-failed, replay and updates of the URL, events, targets, filters or headers (free and Starter plans get `402 PLAN_UPGRADE_REQUIRED`).
   - Creating, resuming or retargeting a webhook needs `leads.read` (or `leads.write`) as well as `webhooks.write` on the API key. A 403 for that adds a hint after `Forbidden (403): ...`.
 - New commands:
   - `tasks list|complete|approve`
@@ -52,7 +52,7 @@
 
 ### Fixed
 
-- Activity, analytics and report date options accept Unix milliseconds given as digits (`1700000000000`), as their help always said.
+- Activity, analytics and report date options accept Unix milliseconds given as digits (`1700000000000`), as their help always said. A value made only of digits is now always read as milliseconds, so write a year-only date as `2026-01-01`, not `2026`.
 - `sequences export --all` stops, and saves nothing, if the API repeats a page cursor or after 1000 pages, instead of looping forever. The next-page hint quotes the cursor for the shell.
 - `npm run check` works on Windows.
 

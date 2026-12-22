@@ -23,9 +23,10 @@ API key scopes:
                   targets, filters, headers or payload options, because those can send lead data.
                   Renaming, pausing, rate limits and neutral headers need only webhooks.write.
 
-Plans: create, test, rotate-secret, resume, resend, resend-failed and replay need a plan with
-integrations (free and Starter plans get 402 PLAN_UPGRADE_REQUIRED). Listing, reading, pausing,
-renaming and deleting work on every plan.
+Plans: create, test, rotate-secret, resume, resend, resend-failed and replay, and updates of the url,
+events, targets, filters or headers, need a plan with integrations (free and Starter plans get
+402 PLAN_UPGRADE_REQUIRED). Listing, reading, pausing, renaming, rate limits, neutral headers,
+payload options and deleting work on every plan.
 `;
 
 const path = (id, rest = "") => `/webhooks/${encodeURIComponent(id)}${rest}`;
@@ -206,7 +207,8 @@ Needs webhooks.write and leads.read on the API key, and a plan with integrations
       const valid = validateBody(body, WebhookCreateBody);
       const client = makeClient(program);
       const data = await client.request({ method: "POST", path: "/webhooks", body: valid });
-      printWithSecret(validated(data, WebhookResponse), resolveFormat(program), WEBHOOK_COLUMNS);
+      // loose check: the webhook already exists, so a surprise in the response must not hide its secret
+      printWithSecret(validated(data, WebhookAnyResponse), resolveFormat(program), WEBHOOK_COLUMNS);
     });
 
   addBodyOptions(
@@ -219,7 +221,8 @@ Needs webhooks.write and leads.read on the API key, and a plan with integrations
     .addHelpText("after", `
 Needs only webhooks.write: --name, --rate-limit, --neutral-headers.
 Also needs leads.read (or leads.write): --url, --events, --sequence-ids, --folder-id, the --omit-*
-options, and filters or headers from --from-json. These also need a plan with integrations.
+options, and filters or headers from --from-json. All of these except the --omit-* options also need
+a plan with integrations.
 
 The scope can't be changed. The CLI never sends it from flags; a "scope" in --from-json is sent as is,
 needs leads.read even when unchanged, and a different value is refused (400 SCOPE_IMMUTABLE).
@@ -305,7 +308,7 @@ expires. Another rotation is refused until then (409 ROTATION_IN_PROGRESS).
       requireConfirm(opts.confirm, "rotate the webhook's signing secret");
       const client = makeClient(program);
       const data = await client.request({ method: "POST", path: path(opts.id, "/rotate-secret") });
-      printWithSecret(validated(data, WebhookAnyResponse), resolveFormat(program));
+      printWithSecret(validated(data, WebhookAnyResponse), resolveFormat(program), ["previous_secret_expires_at"]);
     });
 
   cmd.command("deliveries")

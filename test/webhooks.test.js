@@ -346,3 +346,10 @@ test("webhooks <sub> --help exits 0 and shows that subcommand's usage", async ()
     assert.equal(r.requests.length, 0, sub);
   }
 });
+
+test("create still prints the secret when the rest of the response is unexpected", async () => {
+  const odd = () => ({ status: 201, body: { success: true, data: { id: 123, secret: SECRET } } });
+  const r = await run(["webhooks", "create", "--url", "https://h/x", "--events", "*", "--format", "table"], odd);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.split(/\r?\n/).includes(SECRET_LINE), r.stdout);
+});
